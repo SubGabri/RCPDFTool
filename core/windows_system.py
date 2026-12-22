@@ -53,6 +53,35 @@ def browse_directory_dialog(initial_dir=''):
     return os.path.normpath(selected_path) if selected_path else ''
 
 
+def browse_pdf_files_dialog(initial_dir=''):
+    """Abre o diálogo nativo do Windows para selecionar um ou mais PDFs (ex.: anexos fixos)."""
+    if not initial_dir or not os.path.isdir(initial_dir):
+        initial_dir = os.path.expanduser('~')
+
+    if not _BROWSE_LOCK.acquire(blocking=False):
+        return []
+
+    selected = []
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes('-topmost', True)
+        files = filedialog.askopenfilenames(
+            initialdir=initial_dir,
+            title='Selecione o(s) PDF(s) fixo(s) para anexar - RCPDFTool',
+            filetypes=[('Arquivos PDF', '*.pdf')],
+        )
+        root.destroy()
+        if files:
+            selected = [os.path.normpath(p) for p in files if p and os.path.isfile(p)]
+    finally:
+        _BROWSE_LOCK.release()
+
+    return selected
+
+
 def open_in_explorer(target_path):
     """Abre uma pasta no Windows Explorer ou seleciona o arquivo especificado."""
     norm = os.path.normpath(target_path)

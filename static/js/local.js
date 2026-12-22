@@ -317,6 +317,15 @@ async function runLocalAction(action, merge = true) {
         payload.ranges = ranges;
         payload.output_name = outputName;
         showLoader('Dividindo PDF...', 'Extraindo páginas especificadas...');
+    } else if (action === 'organize') {
+        const modelEl = document.querySelector('input[name="local-organize-model"]:checked');
+        payload.model = modelEl ? modelEl.value : 'chassi';
+        payload.operation_mode = document.getElementById('local-organize-mode')?.value || 'group';
+        payload.attachment_pos = document.getElementById('local-organize-att-pos')?.value || 'after';
+        payload.fixed_attachments = localFixedAttachments.map(a => a.path);
+        clearOrganizeReport('local');
+        const modelLabel = payload.model === 'placa' ? 'Placa' : 'Chassi';
+        showLoader(`Analisando PDFs por ${modelLabel}...`, 'Lendo texto, aplicando OCR automático em escaneados e organizando o lote...');
     } else if (action === 'jpg_to_pdf') {
         const outputName = document.getElementById('local-jpg_to_pdf-name').value.trim();
         if (merge && !outputName) {
@@ -348,7 +357,13 @@ async function runLocalAction(action, merge = true) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
         });
-        const data = await parseApiJson(response, 'Erro no processamento');
+        let data;
+        if (!response.ok && action === 'organize' && (response.headers.get('Content-Type') || '').includes('application/json')) {
+            const errData = await response.json();
+            if (errData.report) renderOrganizeReport('local', errData.report);
+            throw new Error(errData.error || 'Erro no processamento');
+        }
+        data = await parseApiJson(response, 'Erro no processamento');
 
         if (action === 'compress') {
             const previewLines = data.results.slice(0, 5).map(r => `• ${r.name}: ${r.orig_size} ➔ ${r.new_size} (-${r.reduction})`);
@@ -356,6 +371,9 @@ async function runLocalAction(action, merge = true) {
                 previewLines.push(`... e mais ${data.results.length - 5} arquivo(s).`);
             }
             showNotification(`Compactação concluída! Salvo em: ${data.output_dir}\n${previewLines.join('\n')}`, 'success', 10000);
+        } else if (action === 'organize') {
+            if (data.report) renderOrganizeReport('local', data.report);
+            showNotification(`${data.message}\nSalvo em: ${data.output_file}`, 'success', 9000);
         } else {
             showNotification(`${data.message}\nSalvo em: ${data.output_file}`, 'success');
         }

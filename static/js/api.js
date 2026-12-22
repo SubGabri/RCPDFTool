@@ -86,7 +86,7 @@ function hideLoader() {
 
 /* ================= MODAIS DE AJUDA E NOVIDADES ================= */
 
-const CHANGELOG_VERSION = '2026-12-22-v3';
+const CHANGELOG_VERSION = '2026-12-22-v4';
 
 document.addEventListener('DOMContentLoaded', () => {
     const dot = document.getElementById('changelog-dot');

@@ -6,6 +6,7 @@ from flask import Blueprint, jsonify, request, send_file
 
 from core.config import logger
 from core.convert_service import CONVERT_ACTIONS, convert_files
+from core.organizer_service import ORGANIZER_MODELS, organize_pdfs
 from core.pdf_service import (
     batch_merge_pdfs,
     compress_pdfs,
@@ -14,7 +15,7 @@ from core.pdf_service import (
     split_pdf,
 )
 from core.security import safe_join, sanitize_filename
-from core.windows_system import browse_directory_dialog, open_in_explorer
+from core.windows_system import browse_directory_dialog, browse_pdf_files_dialog, open_in_explorer
 
 local_bp = Blueprint('local', __name__)
 
@@ -115,6 +116,61 @@ def local_action():
             split_pdf(file_path, ranges_str, dest_path)
             return jsonify({'message': 'Divisão concluída!', 'output_file': dest_path})
 
+        if action == 'organize':
+            model = str(data.get('model', 'chassi')).strip().lower()
+            if model not in ORGANIZER_MODELS:
+                return jsonify({'error': 'Modelo de identificação inválido.'}), 400
+            operation_mode = str(data.get('operation_mode', 'group')).strip().lower()
+            attachment_pos = str(data.get('attachment_pos', 'after')).strip().lower()
+
+            file_items = [(safe_join(folder_path, f), f) for f in files_list]
+            fixed_attachments = []
+            for raw_att in (data.get('fixed_attachments') or []):
+                raw_str = str(raw_att or '').strip()
+                if not raw_str:
+                    continue
+                if os.path.isabs(raw_str):
+                    norm_att = os.path.normpath(raw_str)
+                    if os.path.isfile(norm_att) and norm_att.lower().endswith('.pdf'):
+                        fixed_attachments.append((norm_att, os.path.basename(norm_att)))
+                else:
+                    att_path = safe_join(folder_path, raw_str)
+                    if os.path.isfile(att_path) and att_path.lower().endswith('.pdf'):
+                        fixed_attachments.append((att_path, os.path.basename(att_path)))
+
+            target_dir = os.path.join(output_dir, ORGANIZER_MODELS[model]['output_subdir'])
+            report = organize_pdfs(
+                file_items=file_items,
+                output_dir=target_dir,
+                model=model,
+                operation_mode=operation_mode,
+                fixed_attachments=fixed_attachments,
+                attachment_pos=attachment_pos,
+            )
+            generated_count = len(report['generated_files'])
+            if generated_count == 0:
+                return jsonify({
+                    'error': f"Nenhum identificador ({report['model_label']}) foi encontrado nos PDFs selecionados.",
+                    'report': {k: v for k, v in report.items() if k != 'generated_files'},
+                }), 400
+
+            return jsonify({
+                'message': f"Processamento por {report['model_label']} concluído! {generated_count} arquivo(s) gerado(s).",
+                'output_file': target_dir,
+                'report': {
+                    'model': report['model'],
+                    'model_label': report['model_label'],
+                    'operation_mode': report['operation_mode'],
+                    'generated_count': generated_count,
+                    'groups': report['groups'],
+                    'unmatched': report['unmatched'],
+                    'errors': report['errors'],
+                    'cross_linked_count': report['cross_linked_count'],
+                    'attachments_used': report['attachments_used'],
+                    'output_dir': target_dir,
+                },
+            })
+
         if action in CONVERT_ACTIONS:
             if not files_list:
                 return jsonify({'error': 'Nenhum arquivo especificado.'}), 400
@@ -151,6 +207,18 @@ def browse_folder():
     except Exception as e:
         logger.exception('Erro em /api/browse-folder')
         return jsonify({'error': f'Não foi possível abrir o seletor de pastas: {str(e)}'}), 500
+
+
+@local_bp.route('/api/browse-files', methods=['POST'])
+def browse_files():
+    data = request.json or {}
+    initial_dir = data.get('initial_dir', '').strip()
+    try:
+        paths = browse_pdf_files_dialog(initial_dir)
+        return jsonify({'files': [{'path': p, 'name': os.path.basename(p)} for p in paths]})
+    except Exception as e:
+        logger.exception('Erro em /api/browse-files')
+        return jsonify({'error': f'Não foi possível abrir o seletor de arquivos: {str(e)}'}), 500
 
 
 @local_bp.route('/api/open-folder', methods=['POST'])

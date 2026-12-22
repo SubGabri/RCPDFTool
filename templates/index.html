@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/style.css?v=12">
+    <link rel="stylesheet" href="/static/style.css?v=13">
 </head>
 <body>
 
@@ -39,6 +39,13 @@
             </div>
             <div class="help-modal-body">
                 <div class="changelog-list">
+                    <div class="changelog-item">
+                        <span class="changelog-item-icon">🏷️</span>
+                        <div class="changelog-item-content">
+                            <strong>Nova Aba: Renomear / Agrupar Inteligente (Chassi e Placa)</strong>
+                            <p>Identifica automaticamente <strong>Chassi (VIN 17 dígitos)</strong> ou <strong>Placa (Antiga e Mercosul)</strong> usando leitura espacial + <strong>OCR nativo do Windows</strong> + <strong>vínculo cruzado</strong> por Placa/Chassi/RENAVAM, com suporte a <strong>anexos fixos</strong> e relatório detalhado na tela.</p>
+                        </div>
+                    </div>
                     <div class="changelog-item">
                         <span class="changelog-item-icon">📉</span>
                         <div class="changelog-item-content">
@@ -173,6 +180,16 @@
                         </ol>
                         <p class="help-tip">💡 <strong>Conversões disponíveis:</strong> JPG/PNG ➔ PDF, PDF ➔ JPG, Word ➔ PDF, PDF ➔ Word, Excel ➔ PDF e PDF ➔ Excel</p>
                     </div>
+
+                    <div class="help-tool">
+                        <div class="help-tool-badge organize">Renomear / Agrupar</div>
+                        <ol class="help-steps">
+                            <li>Escolha o modelo de identificação: <strong>Por Chassi (VIN)</strong> ou <strong>Por Placa (Antiga / Mercosul)</strong></li>
+                            <li>Defina se deseja <strong>Agrupar e Renomear</strong> (1 PDF por veículo) ou <strong>Apenas Renomear</strong> (arquivos separados)</li>
+                            <li>Opcionalmente, selecione um ou mais <strong>Anexos Fixos</strong> (ex.: Procuração, Contrato, CNH) para incluir no final ou início de cada arquivo gerado</li>
+                            <li>Clique em <strong>Processar e Renomear / Agrupar</strong> — PDFs escaneados usam <strong>OCR nativo do Windows</strong> e documentos sem o identificador principal são vinculados automaticamente por Placa, Chassi ou RENAVAM</li>
+                        </ol>
+                    </div>
                 </div>
 
                 <!-- Dicas -->
@@ -226,6 +243,7 @@
                 <button id="tab-compress" class="tab-btn" onclick="switchTool('compress')">Compactar</button>
                 <button id="tab-split" class="tab-btn" onclick="switchTool('split')">Dividir</button>
                 <button id="tab-convert" class="tab-btn" onclick="switchTool('convert')">Converter</button>
+                <button id="tab-organize" class="tab-btn" onclick="switchTool('organize')">Renomear / Agrupar</button>
             </div>
 
             <!-- Content Area -->
@@ -442,6 +460,62 @@
                                         Dividir Selecionado
                                     </button>
                                 </div>
+                            </div>
+
+                            <!-- Organize / Smart Rename Parameters -->
+                            <div id="params-local-organize" class="param-panel">
+                                <h4 class="param-title">Renomear e Agrupar Automaticamente (OCR + Vínculo Cruzado)</h4>
+                                <div class="compress-options organize-model-options">
+                                    <label class="compress-card">
+                                        <input type="radio" name="local-organize-model" value="chassi" checked>
+                                        <div class="compress-card-inner">
+                                            <span class="level-badge badge-recommended">VIN • 17 dígitos</span>
+                                            <span class="level-title">Por Chassi</span>
+                                            <span class="level-desc">Extrai o chassi com validação WMI, OCR automático para escaneados e vínculo cruzado por Placa/RENAVAM.</span>
+                                        </div>
+                                    </label>
+                                    <label class="compress-card">
+                                        <input type="radio" name="local-organize-model" value="placa">
+                                        <div class="compress-card-inner">
+                                            <span class="level-badge badge-low">Antiga / Mercosul</span>
+                                            <span class="level-title">Por Placa</span>
+                                            <span class="level-desc">Identifica placas padrão antigo (ABC1234) e Mercosul (ABC1D23) com OCR e vínculo cruzado por Chassi/RENAVAM.</span>
+                                        </div>
+                                    </label>
+                                </div>
+                                <div class="param-row" style="margin-top: 1.25rem;">
+                                    <div class="param-group">
+                                        <label for="local-organize-mode">Ação de Saída</label>
+                                        <select id="local-organize-mode" class="custom-select">
+                                            <option value="group">Agrupar e Renomear (1 PDF por veículo)</option>
+                                            <option value="rename">Apenas Renomear (manter arquivos separados)</option>
+                                        </select>
+                                    </div>
+                                    <div class="param-group">
+                                        <label for="local-organize-att-pos">Posição dos Anexos Fixos</label>
+                                        <select id="local-organize-att-pos" class="custom-select">
+                                            <option value="after">No final de cada arquivo gerado</option>
+                                            <option value="before">No início de cada arquivo gerado</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="organize-attachments-box">
+                                    <div class="organize-attachments-header">
+                                        <label>Anexos Fixos (opcional — ex.: Procuração, Contrato, CNH)</label>
+                                        <div style="display: flex; gap: 0.75rem;">
+                                            <button type="button" class="text-btn" onclick="browseFixedAttachments()">📎 Escolher PDFs...</button>
+                                            <button type="button" class="text-btn danger" onclick="clearLocalFixedAttachments()">Limpar</button>
+                                        </div>
+                                    </div>
+                                    <div id="local-organize-attachments-list" class="organize-attachments-list"></div>
+                                </div>
+                                <div class="param-row-end" style="margin-top: 1.25rem;">
+                                    <button class="action-btn" onclick="runLocalAction('organize')">
+                                        <svg viewBox="0 0 24 24" width="20" height="20" class="btn-icon"><path d="M17.63 5.84C17.27 5.33 16.67 5 16 5L5 5.01C3.9 5.01 3 5.9 3 7v10c0 1.1.9 1.99 2 1.99L16 19c.67 0 1.27-.33 1.63-.84L22 12l-4.37-6.16z" fill="currentColor"/></svg>
+                                        Processar e Renomear / Agrupar
+                                    </button>
+                                </div>
+                                <div id="local-organize-report" class="organize-report-box" style="display: none;"></div>
                             </div>
 
                             <!-- JPG to PDF Parameters -->
@@ -746,6 +820,58 @@
                                 </div>
                             </div>
 
+                            <!-- Upload Organize / Smart Rename -->
+                            <div id="params-upload-organize" class="param-panel">
+                                <h4 class="param-title">Renomear e Agrupar PDFs Enviados</h4>
+                                <div class="compress-options organize-model-options">
+                                    <label class="compress-card">
+                                        <input type="radio" name="upload-organize-model" value="chassi" checked>
+                                        <div class="compress-card-inner">
+                                            <span class="level-badge badge-recommended">VIN • 17 dígitos</span>
+                                            <span class="level-title">Por Chassi</span>
+                                            <span class="level-desc">Extrai o chassi com validação WMI, OCR automático e vínculo por Placa/RENAVAM.</span>
+                                        </div>
+                                    </label>
+                                    <label class="compress-card">
+                                        <input type="radio" name="upload-organize-model" value="placa">
+                                        <div class="compress-card-inner">
+                                            <span class="level-badge badge-low">Antiga / Mercosul</span>
+                                            <span class="level-title">Por Placa</span>
+                                            <span class="level-desc">Identifica placas ABC1234 / ABC1D23 com OCR e vínculo por Chassi/RENAVAM.</span>
+                                        </div>
+                                    </label>
+                                </div>
+                                <div class="param-row" style="margin-top: 1.25rem;">
+                                    <div class="param-group">
+                                        <label for="upload-organize-mode">Ação de Saída</label>
+                                        <select id="upload-organize-mode" class="custom-select">
+                                            <option value="group">Agrupar e Renomear (1 PDF por veículo)</option>
+                                            <option value="rename">Apenas Renomear (manter arquivos separados)</option>
+                                        </select>
+                                    </div>
+                                    <div class="param-group">
+                                        <label for="upload-organize-att-pos">Posição dos Anexos Fixos</label>
+                                        <select id="upload-organize-att-pos" class="custom-select">
+                                            <option value="after">No final de cada arquivo gerado</option>
+                                            <option value="before">No início de cada arquivo gerado</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="organize-attachments-box">
+                                    <div class="organize-attachments-header">
+                                        <label>Marcar Anexos Fixos (opcional — arquivos enviados acima)</label>
+                                    </div>
+                                    <div id="upload-organize-attachments-list" class="organize-attachments-list"></div>
+                                </div>
+                                <div class="param-row-end" style="margin-top: 1.25rem;">
+                                    <button class="action-btn" onclick="runUploadAction('organize')">
+                                        <svg viewBox="0 0 24 24" width="20" height="20" class="btn-icon"><path d="M17.63 5.84C17.27 5.33 16.67 5 16 5L5 5.01C3.9 5.01 3 5.9 3 7v10c0 1.1.9 1.99 2 1.99L16 19c.67 0 1.27-.33 1.63-.84L22 12l-4.37-6.16z" fill="currentColor"/></svg>
+                                        Processar e Baixar
+                                    </button>
+                                </div>
+                                <div id="upload-organize-report" class="organize-report-box" style="display: none;"></div>
+                            </div>
+
                             <!-- Upload JPG to PDF Parameters -->
                             <div id="params-upload-jpg_to_pdf" class="param-panel">
                                 <h4 class="param-title">Converter Imagem para PDF</h4>
@@ -871,11 +997,12 @@
         </footer>
     </div>
 
-    <script src="/static/js/api.js?v=13"></script>
-    <script src="/static/js/state.js?v=13"></script>
-    <script src="/static/js/local.js?v=13"></script>
-    <script src="/static/js/upload.js?v=13"></script>
-    <script src="/static/js/preview.js?v=13"></script>
+    <script src="/static/js/api.js?v=14"></script>
+    <script src="/static/js/state.js?v=14"></script>
+    <script src="/static/js/organize.js?v=14"></script>
+    <script src="/static/js/local.js?v=14"></script>
+    <script src="/static/js/upload.js?v=14"></script>
+    <script src="/static/js/preview.js?v=14"></script>
     
     <!-- Zoom Modal Overlay -->
     <div id="zoom-modal" class="zoom-modal-overlay" onclick="closeZoomModal()">

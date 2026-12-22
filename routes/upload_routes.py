@@ -1,9 +1,11 @@
 """Rotas HTTP para Arrastar Arquivos (Rápido): upload temporário local, processamento e limpeza."""
 
+import json
 import os
 import shutil
 import time
 import uuid
+from urllib.parse import quote
 
 import fitz
 from flask import Blueprint, jsonify, request
@@ -18,6 +20,7 @@ from core.config import (
     send_download,
 )
 from core.convert_service import CONVERT_ACTIONS, convert_files
+from core.organizer_service import ORGANIZER_MODELS, organize_pdfs
 from core.pdf_service import batch_merge_pdfs, compress_pdfs, merge_pdfs, split_pdf
 from core.security import safe_join, sanitize_filename
 
@@ -270,6 +273,81 @@ def upload_action():
             split_pdf(temp_paths[0], ranges_str, output_path)
             _remove_files_quietly(temp_paths)
             return send_download(output_path, out_name)
+
+        if action == 'organize':
+            model = request.form.get('model', 'chassi').strip().lower()
+            if model not in ORGANIZER_MODELS:
+                return jsonify({'error': 'Modelo de identificação inválido.'}), 400
+            operation_mode = request.form.get('operation_mode', 'group').strip().lower()
+            attachment_pos = request.form.get('attachment_pos', 'after').strip().lower()
+
+            raw_att_temps = [n.strip() for n in request.form.getlist('fixed_attachment_temps') if n.strip()]
+            att_temp_set = set()
+            fixed_attachments = []
+            temp_to_orig = {
+                p: (original_filenames[i] if i < len(original_filenames) else f'arquivo_{i + 1}.pdf')
+                for i, p in enumerate(temp_paths)
+            }
+            for tf in raw_att_temps:
+                att_path = safe_join(UPLOAD_FOLDER, tf)
+                if os.path.isfile(att_path):
+                    att_temp_set.add(att_path)
+                    fixed_attachments.append((att_path, temp_to_orig.get(att_path, os.path.basename(att_path))))
+
+            file_items = [
+                (p, temp_to_orig[p])
+                for p in temp_paths
+                if p not in att_temp_set
+            ]
+
+            work_dir = os.path.join(UPLOAD_FOLDER, f'org_{uuid.uuid4().hex[:8]}')
+            os.makedirs(work_dir, exist_ok=True)
+            try:
+                report = organize_pdfs(
+                    file_items=file_items,
+                    output_dir=work_dir,
+                    model=model,
+                    operation_mode=operation_mode,
+                    fixed_attachments=fixed_attachments,
+                    attachment_pos=attachment_pos,
+                )
+                _remove_files_quietly(temp_paths)
+
+                generated = report['generated_files']
+                summary_payload = {
+                    'model': report['model'],
+                    'model_label': report['model_label'],
+                    'operation_mode': report['operation_mode'],
+                    'generated_count': len(generated),
+                    'groups': report['groups'][:40],
+                    'unmatched': report['unmatched'][:40],
+                    'errors': report['errors'][:20],
+                    'cross_linked_count': report['cross_linked_count'],
+                    'attachments_used': report['attachments_used'],
+                }
+
+                if not generated:
+                    return jsonify({
+                        'error': f"Nenhum identificador ({report['model_label']}) foi encontrado nos PDFs enviados.",
+                        'report': summary_payload,
+                    }), 400
+
+                if len(generated) == 1:
+                    dl_name = os.path.basename(generated[0])
+                    final_path = make_unique_upload_path(dl_name, sanitize_filename)
+                    os.replace(generated[0], final_path)
+                    resp = send_download(final_path, dl_name)
+                else:
+                    zip_dl_name = f"renomeados_{model}.zip"
+                    zip_path = make_unique_upload_path(zip_dl_name, sanitize_filename)
+                    create_zip_from_files(generated, zip_path)
+                    resp = send_download(zip_path, zip_dl_name)
+
+                resp.headers['X-Organize-Report'] = quote(json.dumps(summary_payload, ensure_ascii=False))
+                resp.headers['Access-Control-Expose-Headers'] = 'Content-Disposition, X-Download-Filename, X-Organize-Report'
+                return resp
+            finally:
+                shutil.rmtree(work_dir, ignore_errors=True)
 
         return jsonify({'error': 'Ação inválida.'}), 400
 

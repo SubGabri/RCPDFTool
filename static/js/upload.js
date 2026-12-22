@@ -255,6 +255,9 @@ function renderUploadedFiles() {
     if (currentTool === 'compress') {
         scheduleCompressEstimate('upload');
     }
+    if (typeof renderUploadFixedAttachments === 'function') {
+        renderUploadFixedAttachments();
+    }
 }
 
 function clearUploadFiles(cleanupServer = true) {
@@ -363,6 +366,16 @@ async function runUploadAction(action, merge = true) {
         }
         formData.append('ranges', ranges);
         showLoader('Dividindo PDF...', 'Extraindo intervalo de páginas selecionado...');
+    } else if (action === 'organize') {
+        const modelEl = document.querySelector('input[name="upload-organize-model"]:checked');
+        const model = modelEl ? modelEl.value : 'chassi';
+        formData.append('model', model);
+        formData.append('operation_mode', document.getElementById('upload-organize-mode')?.value || 'group');
+        formData.append('attachment_pos', document.getElementById('upload-organize-att-pos')?.value || 'after');
+        getSelectedUploadFixedAttachmentTemps().forEach(tf => formData.append('fixed_attachment_temps', tf));
+        clearOrganizeReport('upload');
+        const modelLabel = model === 'placa' ? 'Placa' : 'Chassi';
+        showLoader(`Analisando PDFs por ${modelLabel}...`, 'Lendo texto, aplicando OCR automático e gerando os arquivos renomeados...');
     } else if (action === 'jpg_to_pdf') {
         const outputName = document.getElementById('upload-jpg_to_pdf-name').value.trim();
         if (merge && !outputName) {
@@ -394,7 +407,22 @@ async function runUploadAction(action, merge = true) {
         });
 
         if (!response.ok) {
+            const ct = response.headers.get('Content-Type') || '';
+            if (ct.includes('application/json')) {
+                const errData = await response.json();
+                if (action === 'organize' && errData.report) {
+                    renderOrganizeReport('upload', errData.report);
+                }
+                throw new Error(errData.error || 'Erro ao processar arquivos.');
+            }
             await parseApiJson(response, 'Erro ao processar arquivos.');
+        }
+
+        const reportHeader = response.headers.get('X-Organize-Report');
+        if (action === 'organize' && reportHeader) {
+            try {
+                renderOrganizeReport('upload', JSON.parse(decodeURIComponent(reportHeader)));
+            } catch { /* ignore */ }
         }
 
         let dlName = '';

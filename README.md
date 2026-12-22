@@ -4,7 +4,7 @@
 ![Flask](https://img.shields.io/badge/Flask-3.1-000000?style=flat-square&logo=flask&logoColor=white)
 ![Waitress](https://img.shields.io/badge/Waitress-WSGI-4B5563?style=flat-square)
 ![PyMuPDF](https://img.shields.io/badge/PyMuPDF-fitz-10B981?style=flat-square)
-![Tests](https://img.shields.io/badge/pytest-19%20passed-22C55E?style=flat-square&logo=pytest&logoColor=white)
+![Tests](https://img.shields.io/badge/pytest-25%20passed-22C55E?style=flat-square&logo=pytest&logoColor=white)
 ![Platform](https://img.shields.io/badge/Platform-Windows-0078D6?style=flat-square&logo=windows&logoColor=white)
 [![Release](https://img.shields.io/github/v/release/SubGabri/RCPDFTool?style=flat-square&color=6366F1&label=Download)](https://github.com/SubGabri/RCPDFTool/releases/latest)
 
@@ -46,6 +46,7 @@ O **RCPDFTool** é uma aplicação desktop com interface web moderna para manipu
 | **Compactar PDFs** | 3 níveis de compressão com **prévia real de tamanho e % de redução** antes de processar. |
 | **Dividir PDFs** | Seleção visual por miniaturas clicáveis (*Selecionar Todas*, *Inverter Seleção*, *Limpar*) ou intervalos manuais (ex.: `1-3, 5, 8-12`). |
 | **Suíte de Conversão** | `JPG/PNG ➔ PDF` (único arquivo ou separado), `PDF ➔ JPG`, `Word ➔ PDF` (COM + fallback Python), `PDF ➔ Word` (`pdf2docx` + fallback), `Excel ➔ PDF` (COM + fallback Python sem exigir impressora) e `PDF ➔ Excel` (extração de tabelas por aba). |
+| **Renomear / Agrupar Inteligente** | Motor extensível para alto volume **Por Chassi (VIN 17 dígitos)** e **Por Placa (Antiga / Mercosul)** com leitura espacial, **OCR nativo do Windows (WinRT)** com rotação automática (`0°/90°/270°`), vínculo cruzado (Placa/Chassi/RENAVAM), anexos fixos opcionais e relatório detalhado na tela. |
 | **Visualização & UX** | Grade de cards ou Modo Lista, **Modal de Zoom** com navegação por teclado/scroll, **Rotação Permanente** salva direto no arquivo e **Download Inteligente** (1 arquivo baixa no formato final; 2+ arquivos agrupam automaticamente em `.zip`). |
 
 ---
@@ -59,6 +60,7 @@ flowchart LR
     Routes --> Security["Segurança & Path Safety (core/security.py)"]
     Routes --> PDF["Motor PDF & Cache LRU (core/pdf_service.py)"]
     Routes --> Conv["Conversões COM + Fallbacks (core/convert_service.py)"]
+    Routes --> Org["Organizador Inteligente + OCR WinRT (core/organizer_service.py)"]
     Routes --> Win["Integração Windows & Tray (core/windows_system.py)"]
 ```
 
@@ -70,13 +72,14 @@ RCPDFTool/
 │   ├── security.py             # Token CSRF de sessão, validação de Origin e safe_join/sanitize
 │   ├── pdf_service.py          # Merge, batch merge, compress, split, rotate, estimativa e cache LRU
 │   ├── convert_service.py      # Conversões de imagem/Word/Excel/PDF + batch COM e fallbacks
-│   └── windows_system.py       # Diálogo nativo de pasta, Explorer, WinReg e ícone de bandeja
+│   ├── organizer_service.py    # Renomeação/agrupamento extensível (Chassi, Placa, OCR WinRT e vínculo cruzado)
+│   └── windows_system.py       # Diálogo nativo de pasta/arquivos, Explorer, WinReg e ícone de bandeja
 ├── routes/
 │   ├── local_routes.py         # Blueprint de Pasta Local (Lote)
 │   ├── upload_routes.py        # Blueprint de Arrastar Arquivos (Rápido)
 │   └── preview_routes.py       # Blueprint de miniaturas, páginas, rotação e prévia de compactação
 ├── static/
-│   ├── js/                     # Frontend modular (api, state, local, upload, preview)
+│   ├── js/                     # Frontend modular (api, state, organize, local, upload, preview)
 │   └── style.css               # Design Glassmorphism responsivo em tema escuro
 ├── templates/
 │   └── index.html              # Interface principal + modais de Ajuda, Novidades e Zoom

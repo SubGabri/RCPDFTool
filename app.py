@@ -97,20 +97,8 @@ def main():
 
         def on_quit(icon, _item):
             logger.info('Encerrando RCPDFTool pelo menu da bandeja.')
-            if _WSGI_SERVER is not None:
-                try:
-                    _WSGI_SERVER.close()
-                except Exception:
-                    pass
-            cleanup_temp_folder(max_age_seconds=0)
-            for h in list(logger.handlers):
-                try:
-                    h.flush()
-                    h.close()
-                except Exception:
-                    pass
+            icon.visible = False
             icon.stop()
-            os._exit(0)
 
         menu = pystray.Menu(
             pystray.MenuItem('Abrir RCPDFTool', on_open, default=True),
@@ -124,7 +112,22 @@ def main():
         )
 
         tray = pystray.Icon(REG_NAME, icon_image, 'RCPDFTool', menu)
-        tray.run()
+        try:
+            tray.run()
+        finally:
+            if _WSGI_SERVER is not None:
+                try:
+                    _WSGI_SERVER.close()
+                except Exception:
+                    pass
+            cleanup_temp_folder(max_age_seconds=0)
+            for h in list(logger.handlers):
+                try:
+                    h.flush()
+                    h.close()
+                except Exception:
+                    pass
+        sys.exit(0)
 
     except ImportError:
         logger.info('pystray indisponível; iniciando servidor em modo console em http://127.0.0.1:5000')

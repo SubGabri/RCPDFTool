@@ -1,4 +1,4 @@
-/* ================= MODO PASTA LOCAL ================= */
+/* ================= PASTA LOCAL (LOTE) ================= */
 
 async function browseLocalFolder() {
     const currentPath = document.getElementById('folder-path').value.trim();

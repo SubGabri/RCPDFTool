@@ -1,4 +1,4 @@
-"""Rotas HTTP para o Modo Upload Web (upload temporário, processamento e limpeza)."""
+"""Rotas HTTP para Arrastar Arquivos (Rápido): upload temporário local, processamento e limpeza."""
 
 import os
 import shutil

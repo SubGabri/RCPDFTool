@@ -1,4 +1,4 @@
-/* ================= MODO UPLOAD WEB ================= */
+/* ================= ARRASTAR ARQUIVOS (RÁPIDO) ================= */
 
 const MAX_CONCURRENT_UPLOADS = 3;
 let uploadQueue = [];

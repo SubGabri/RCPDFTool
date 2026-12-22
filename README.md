@@ -56,8 +56,8 @@ RCPDFTool/
 │   ├── convert_service.py      # Conversões de imagem/Word/Excel/PDF + batch COM e fallbacks
 │   └── windows_system.py       # Diálogo nativo de pasta, Explorer, WinReg e ícone de bandeja
 ├── routes/
-│   ├── local_routes.py         # Blueprint do Modo Pasta Local
-│   ├── upload_routes.py        # Blueprint do Modo Upload Web
+│   ├── local_routes.py         # Blueprint de Pasta Local (Lote)
+│   ├── upload_routes.py        # Blueprint de Arrastar Arquivos (Rápido)
 │   └── preview_routes.py       # Blueprint de miniaturas, páginas, rotação e prévia de compactação
 ├── static/
 │   ├── js/                     # Frontend modular (api, state, local, upload, preview)

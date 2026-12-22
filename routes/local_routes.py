@@ -1,4 +1,4 @@
-"""Rotas HTTP para o Modo Pasta Local e integração com o Windows Explorer."""
+"""Rotas HTTP para Pasta Local (Lote) e integração com o Windows Explorer."""
 
 import os
 

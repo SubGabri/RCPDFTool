@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Build & distribuição PyInstaller
+build/
+dist/
+
+# Arquivos temporários do app
+temp_uploads/
+*.tmp
+*.log
+
+# Testes e cache
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Sistema operacional / IDE
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

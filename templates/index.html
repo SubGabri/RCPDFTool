@@ -1,0 +1,961 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RCPDFTool - Utilitário de PDF Offline</title>
+    <link rel="icon" type="image/x-icon" href="/static/favicon.ico">
+    <link rel="shortcut icon" type="image/x-icon" href="/static/favicon.ico">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css?v=11">
+</head>
+<body>
+
+    <!-- Help Button (fixed top-left) -->
+    <button id="help-btn" class="help-fab" onclick="toggleHelp()" title="Ajuda">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17h-2v-2h2v2zm2.07-7.75l-.9.92C13.45 12.9 13 13.5 13 15h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H8c0-2.21 1.79-4 4-4s4 1.79 4 4c0 .88-.36 1.68-.93 2.25z"/>
+        </svg>
+    </button>
+
+    <!-- Changelog / Novidades Button -->
+    <button id="changelog-btn" class="changelog-fab" onclick="toggleChangelog()" title="Ver novidades e atualizações">
+        <span>✨ Novidades</span>
+        <span id="changelog-dot" class="changelog-dot"></span>
+    </button>
+
+    <!-- Changelog Modal -->
+    <div id="changelog-modal" class="help-modal-overlay" onclick="closeChangelogOnBackdrop(event)">
+        <div class="help-modal-card glass">
+            <div class="help-modal-header">
+                <div class="help-modal-title">
+                    <span style="font-size: 1.35rem;">✨</span>
+                    <h2>Novidades do RCPDFTool <span class="changelog-badge">Atualizado</span></h2>
+                </div>
+                <button class="help-close-btn" onclick="toggleChangelog()">&times;</button>
+            </div>
+            <div class="help-modal-body">
+                <div class="changelog-list">
+                    <div class="changelog-item">
+                        <span class="changelog-item-icon">📉</span>
+                        <div class="changelog-item-content">
+                            <strong>Prévia de Tamanho Real ao Compactar</strong>
+                            <p>Ao selecionar PDFs na aba <strong>Compactar</strong>, cada nível (<strong>Alta</strong>, <strong>Recomendada</strong> e <strong>Baixa</strong>) mostra automaticamente o tamanho exato que o arquivo vai ficar e a porcentagem de redução antes mesmo de compactar.</p>
+                        </div>
+                    </div>
+                    <div class="changelog-item">
+                        <span class="changelog-item-icon">🖼️</span>
+                        <div class="changelog-item-content">
+                            <strong>JPG/PNG para PDF com duas opções</strong>
+                            <p>Agora você escolhe entre <strong>Converter e Mesclar Único Arquivo</strong> ou <strong>Converter Separadamente</strong>, tanto no Modo Pasta Local quanto no Modo Upload Web.</p>
+                        </div>
+                    </div>
+                    <div class="changelog-item">
+                        <span class="changelog-item-icon">📦</span>
+                        <div class="changelog-item-content">
+                            <strong>Download Inteligente</strong>
+                            <p>No Modo Upload, sempre que a operação gerar <strong>1 único arquivo</strong>, ele baixa direto no formato final (<code>.pdf</code>, <code>.jpg</code>, <code>.docx</code> ou <code>.xlsx</code>). Apenas quando gera <strong>2 ou mais arquivos</strong> eles são agrupados em <code>.zip</code>.</p>
+                        </div>
+                    </div>
+                    <div class="changelog-item">
+                        <span class="changelog-item-icon">🛡️</span>
+                        <div class="changelog-item-content">
+                            <strong>Word e Excel para PDF 100% Offline (com Fallback)</strong>
+                            <p>Conversão de <code>.docx</code> e <code>.xlsx</code> para PDF agora conta com motor nativo em Python caso o Microsoft Office ou uma impressora não estejam disponíveis no computador.</p>
+                        </div>
+                    </div>
+                    <div class="changelog-item">
+                        <span class="changelog-item-icon">🔍</span>
+                        <div class="changelog-item-content">
+                            <strong>Visualizador com Zoom e Rotação Permanente</strong>
+                            <p>Clique na <strong>Lupa</strong> em qualquer card para ampliar, navegar entre páginas, girar o documento e usar o botão <strong>💾 Salvar Giro</strong> para gravar a rotação direto no arquivo.</p>
+                        </div>
+                    </div>
+                    <div class="changelog-item">
+                        <span class="changelog-item-icon">🗂️</span>
+                        <div class="changelog-item-content">
+                            <strong>Grade de Cards, Modo Lista e Seletor de Pasta Nativo</strong>
+                            <p>Nova exibição em cards ou lista, ordenação <strong>A-Z / Z-A</strong>, reordenação arrastando os cards, botão <strong>Inverter Seleção</strong> nas miniaturas e botões <strong>Procurar...</strong> e <strong>Abrir Pasta de Saída</strong> no Windows Explorer.</p>
+                        </div>
+                    </div>
+                    <div class="changelog-item">
+                        <span class="changelog-item-icon">🖥️</span>
+                        <div class="changelog-item-content">
+                            <strong>Bandeja do Sistema e Iniciar com o Windows</strong>
+                            <p>O aplicativo roda em segundo plano pelo ícone na <strong>Bandeja do Sistema</strong> (próximo ao relógio), com opção de <strong>Iniciar com o Windows</strong> e proteção contra abrir várias instâncias ao mesmo tempo.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Help Modal -->
+    <div id="help-modal" class="help-modal-overlay" onclick="closeHelpOnBackdrop(event)">
+        <div class="help-modal-card glass">
+            <div class="help-modal-header">
+                <div class="help-modal-title">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" style="color: var(--primary); flex-shrink:0">
+                        <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17h-2v-2h2v2zm2.07-7.75l-.9.92C13.45 12.9 13 13.5 13 15h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H8c0-2.21 1.79-4 4-4s4 1.79 4 4c0 .88-.36 1.68-.93 2.25z"/>
+                    </svg>
+                    <h2>Como usar o RCPDFTool</h2>
+                </div>
+                <button class="help-close-btn" onclick="toggleHelp()">&times;</button>
+            </div>
+
+            <div class="help-modal-body">
+
+                <!-- Modos -->
+                <div class="help-section">
+                    <h3 class="help-section-title">🖥️ Modos de Operação</h3>
+                    <div class="help-modes">
+                        <div class="help-mode-card">
+                            <span class="help-mode-icon">📁</span>
+                            <div>
+                                <strong>Modo Pasta Local</strong>
+                                <p>Escolha uma pasta pelo botão <strong>Procurar...</strong> (Windows Explorer) ou digite o caminho. Os arquivos ficam no próprio disco e você pode abrir os resultados clicando em <strong>Abrir Pasta de Saída</strong>.</p>
+                            </div>
+                        </div>
+                        <div class="help-mode-card">
+                            <span class="help-mode-icon">☁️</span>
+                            <div>
+                                <strong>Modo Upload Web</strong>
+                                <p>Arraste ou selecione arquivos para a área de upload. Os arquivos são processados localmente pelo servidor.</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Ferramentas -->
+                <div class="help-section">
+                    <h3 class="help-section-title">🛠️ Ferramentas Disponíveis</h3>
+
+                    <div class="help-tool">
+                        <div class="help-tool-badge merge">Mesclar</div>
+                        <ol class="help-steps">
+                            <li>Liste a pasta ou faça upload dos PDFs</li>
+                            <li>No Modo Local, marque os cards desejados com o checkbox</li>
+                            <li>Reordene arrastando os cards ou usando os botões de ordenação <strong>A-Z / Z-A</strong> na barra inferior</li>
+                            <li>Digite o nome do arquivo final e clique em <strong>Mesclar</strong></li>
+                            <li><strong>Modo Lote:</strong> escolha um PDF base (ex: Procuração/Contrato) para anexar antes ou depois de cada PDF automaticamente</li>
+                        </ol>
+                    </div>
+
+                    <div class="help-tool">
+                        <div class="help-tool-badge compress">Compactar</div>
+                        <ol class="help-steps">
+                            <li>Liste a pasta ou faça upload de um ou mais PDFs</li>
+                            <li>Escolha o nível de compressão: <strong>Alta Compressão</strong>, <strong>Recomendada (Média)</strong> ou <strong>Baixa Compressão</strong></li>
+                            <li>Clique em <strong>Compactar</strong> — se for 1 arquivo no Modo Upload, o PDF baixa direto; se forem vários, baixa em <code>.zip</code></li>
+                        </ol>
+                    </div>
+
+                    <div class="help-tool">
+                        <div class="help-tool-badge split">Dividir</div>
+                        <ol class="help-steps">
+                            <li>Selecione ou faça upload de um PDF</li>
+                            <li>As páginas do documento aparecerão automaticamente como miniaturas visuais</li>
+                            <li>Clique nas páginas desejadas para marcá-las — use <strong>Selecionar Todas</strong>, <strong>Inverter Seleção</strong> ou digite intervalos no campo (ex: <code>1-3, 5, 8-12</code>)</li>
+                            <li>Clique em <strong>Dividir</strong> para extrair apenas as páginas selecionadas em um novo PDF</li>
+                        </ol>
+                    </div>
+
+                    <div class="help-tool">
+                        <div class="help-tool-badge convert">Converter</div>
+                        <ol class="help-steps">
+                            <li>Escolha uma das 6 ferramentas de conversão no painel de cards</li>
+                            <li>Liste a pasta ou faça upload do(s) arquivo(s) compatíveis</li>
+                            <li>Em <strong>JPG ➔ PDF</strong>, escolha entre <strong>Converter e Mesclar Único Arquivo</strong> ou <strong>Converter Separadamente</strong></li>
+                            <li>Quando o resultado gerar <strong>1 único arquivo</strong>, ele é baixado diretamente (<code>.pdf</code>, <code>.jpg</code>, <code>.docx</code> ou <code>.xlsx</code>); quando gerar <strong>2 ou mais arquivos</strong> no Modo Upload, eles são baixados em um único <code>.zip</code></li>
+                        </ol>
+                        <p class="help-tip">💡 <strong>Conversões disponíveis:</strong> JPG/PNG ➔ PDF, PDF ➔ JPG, Word ➔ PDF, PDF ➔ Word, Excel ➔ PDF e PDF ➔ Excel</p>
+                    </div>
+                </div>
+
+                <!-- Dicas -->
+                <div class="help-section">
+                    <h3 class="help-section-title">💡 Dicas Rápidas</h3>
+                    <ul class="help-tips-list">
+                        <li>Passe o mouse sobre qualquer card e clique na <strong>Lupa (🔍)</strong> para abrir a visualização ampliada, navegar entre páginas, girar o documento e clicar em <strong>💾 Salvar Giro</strong> para gravar a rotação no arquivo</li>
+                        <li>Use a barra inferior da lista para alternar entre <strong>Visualização em Grade ou Lista</strong> e ordenar os arquivos de <strong>A-Z ou Z-A</strong></li>
+                        <li>Todos os processamentos são feitos <strong>100% offline</strong> — nenhum documento sai do seu computador</li>
+                        <li>No <strong>Modo Pasta Local</strong>, os arquivos processados são salvos na subpasta <code>RCPDFTool_Output</code> (acessível pelo botão <strong>📂 Abrir Pasta de Saída</strong>)</li>
+                        <li>O aplicativo também fica acessível pelo ícone na <strong>Bandeja do Sistema</strong> (próximo ao relógio), onde você pode ativar <strong>Iniciar com o Windows</strong> ou encerrar o servidor</li>
+                    </ul>
+                </div>
+
+            </div>
+        </div>
+    </div>
+    <div class="background-decor">
+        <div class="glow-orb orb-1"></div>
+        <div class="glow-orb orb-2"></div>
+        <div class="glow-orb orb-3"></div>
+    </div>
+
+    <div class="app-container">
+        <header class="app-header">
+            <div class="logo">
+                <img src="/static/icon.png" alt="RC Despachante Logo" class="logo-img" style="height: 38px; width: auto; object-fit: contain;">
+                <h1>RC<span>PDF</span>Tool</h1>
+            </div>
+            <p class="tagline">Processamento interno de PDFs — RC Despachante. 100% offline e seguro.</p>
+        </header>
+
+        <!-- Mode Toggle -->
+        <div class="mode-selector-wrapper">
+            <div class="mode-selector">
+                <button id="btn-mode-local" class="mode-btn active" onclick="switchMode('local')">
+                    <svg viewBox="0 0 24 24" width="18" height="18" class="mode-icon"><path d="M19 5.5h-6.17l-2-2H5c-1.1 0-2 .9-2 2v13c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-11c0-1.1-.9-2-2-2zm0 13H5v-11h14v11z" fill="currentColor"/></svg>
+                    Modo Pasta Local
+                </button>
+                <button id="btn-mode-upload" class="mode-btn" onclick="switchMode('upload')">
+                    <svg viewBox="0 0 24 24" width="18" height="18" class="mode-icon"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM19 18H6c-2.21 0-4-1.79-4-4 0-2.05 1.53-3.76 3.56-3.97l1.07-.11.5-.95C8.08 7.14 9.94 6 12 6c2.62 0 4.88 1.86 5.39 4.43l.3 1.5 1.53.11c1.56.1 2.78 1.41 2.78 2.96 0 1.65-1.35 3-3 3zM8 13h2.55v3h2.9v-3H16l-4-4-4 4z" fill="currentColor"/></svg>
+                    Modo Upload Web
+                </button>
+            </div>
+        </div>
+
+        <div class="main-card glass">
+            <!-- Tool Selector -->
+            <div class="tool-tabs">
+                <button id="tab-merge" class="tab-btn active" onclick="switchTool('merge')">Mesclar</button>
+                <button id="tab-compress" class="tab-btn" onclick="switchTool('compress')">Compactar</button>
+                <button id="tab-split" class="tab-btn" onclick="switchTool('split')">Dividir</button>
+                <button id="tab-convert" class="tab-btn" onclick="switchTool('convert')">Converter</button>
+            </div>
+
+            <!-- Content Area -->
+            <div class="tool-content">
+                
+                <!-- ================= MODO LOCAL ================= -->
+                <div id="mode-local-container" class="mode-panel active">
+                    <!-- Local Conversion Header -->
+                    <div id="local-convert-header" class="convert-header" style="display: none; align-items: center; gap: 1rem; margin-bottom: 1.5rem;">
+                        <button class="sort-btn" onclick="backToConvertSelector()" style="width: auto; padding: 0 1rem; height: 38px; font-weight: 600; display: flex; align-items: center; gap: 0.35rem;">
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg> Voltar
+                        </button>
+                        <h3 style="font-family: var(--font-display); font-size: 1.4rem; font-weight: 600;" id="local-convert-title">Converter Documentos</h3>
+                    </div>
+
+                    <!-- Local Conversion Selector Grid -->
+                    <div id="local-convert-selector" class="convert-grid" style="display: none;">
+                        <div class="convert-card" onclick="selectConvertTool('jpg_to_pdf')">
+                            <div class="convert-card-icon img-pdf">JPG ➔ PDF</div>
+                            <h4>JPG para PDF</h4>
+                            <p>Converter fotos/imagens em documento PDF.</p>
+                        </div>
+                        <div class="convert-card" onclick="selectConvertTool('pdf_to_jpg')">
+                            <div class="convert-card-icon pdf-img">PDF ➔ JPG</div>
+                            <h4>PDF para JPG</h4>
+                            <p>Extrair todas as páginas do PDF em imagens individuais.</p>
+                        </div>
+                        <div class="convert-card" onclick="selectConvertTool('docx_to_pdf')">
+                            <div class="convert-card-icon word-pdf">Word ➔ PDF</div>
+                            <h4>Word para PDF</h4>
+                            <p>Converter arquivos Word (DOCX/DOC) em PDF.</p>
+                        </div>
+                        <div class="convert-card" onclick="selectConvertTool('pdf_to_docx')">
+                            <div class="convert-card-icon pdf-word">PDF ➔ Word</div>
+                            <h4>PDF para Word</h4>
+                            <p>Transformar PDFs em documentos Word editáveis.</p>
+                        </div>
+                        <div class="convert-card" onclick="selectConvertTool('xlsx_to_pdf')">
+                            <div class="convert-card-icon excel-pdf">Excel ➔ PDF</div>
+                            <h4>Excel para PDF</h4>
+                            <p>Converter planilhas de cálculo em PDF.</p>
+                        </div>
+                        <div class="convert-card" onclick="selectConvertTool('pdf_to_excel')">
+                            <div class="convert-card-icon pdf-excel">PDF ➔ Excel</div>
+                            <h4>PDF para Excel</h4>
+                            <p>Extrair tabelas do PDF direto para planilhas.</p>
+                        </div>
+                    </div>
+
+                    <div id="local-folder-workspace">
+                        <div class="folder-input-section">
+                        <label for="folder-path" class="section-label">Caminho da Pasta no Computador</label>
+                        <div class="folder-input-row">
+                            <input type="text" id="folder-path" placeholder="Ex: C:\Users\Nome\Downloads\ArquivosPDF" value="">
+                            <button id="btn-browse-folder" class="primary-btn" style="background: rgba(255,255,255,0.08); border: 1px solid var(--glass-border); box-shadow: none;" onclick="browseLocalFolder()" title="Escolher pasta no Windows Explorer">
+                                📂 Procurar...
+                            </button>
+                            <button id="btn-load-folder" class="primary-btn" onclick="loadLocalFolder()">Listar Pasta</button>
+                        </div>
+                        <p class="input-tip">Os arquivos listados serão processados e salvos diretamente no seu computador sem necessidade de fazer upload.</p>
+                    </div>
+
+                    <!-- File List Area -->
+                    <div id="local-files-area" class="local-files-area" style="display: none;">
+                        <div class="files-header">
+                            <h3>Arquivos Encontrados (<span id="local-files-count">0</span>)</h3>
+                            <div class="files-actions">
+                                <button class="text-btn" onclick="openOutputFolder()" title="Abrir subpasta RCPDFTool_Output no Windows Explorer">📂 Abrir Pasta de Saída</button>
+                                <button class="text-btn" onclick="selectAllLocalFiles(true)">Selecionar Tudo</button>
+                                <button class="text-btn" onclick="selectAllLocalFiles(false)">Limpar Seleção</button>
+                            </div>
+                        </div>
+
+                        <div id="local-files-list" class="files-card-grid">
+                            <!-- Dynamic cards -->
+                        </div>
+                        
+                        <!-- Toolbar inferior de exibição -->
+                        <div class="files-bottom-toolbar">
+                            <div class="toolbar-left">
+                                <button class="bottom-tool-btn" id="local-view-btn" onclick="toggleViewMode('local')" title="Alternar Visualização">
+                                    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M4 11h5V5H4v6zm0 7h5v-6H4v6zm6 0h5v-6h-5v6zm6 0h5v-6h-5v6zm-6-7h5V5h-5v6zm6-6v6h5V5h-5z"/></svg>
+                                </button>
+                                <button class="bottom-tool-btn" onclick="sortFiles('local', 'asc')" title="Ordenar A-Z">
+                                    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M9 3L5 6.99h3V14h2V6.99h3L9 3zm7 14.01V10h-2v7.01h-3L15 21l4-3.99h-3z"/></svg>
+                                    <span style="font-size: 0.75rem; font-weight: bold; margin-left: -5px;">A</span>
+                                </button>
+                                <button class="bottom-tool-btn" onclick="sortFiles('local', 'desc')" title="Ordenar Z-A">
+                                    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M9 3L5 6.99h3V14h2V6.99h3L9 3zm7 14.01V10h-2v7.01h-3L15 21l4-3.99h-3z"/></svg>
+                                    <span style="font-size: 0.75rem; font-weight: bold; margin-left: -5px;">Z</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Local Split Visual Page Selector -->
+                        <div id="local-split-thumbnails-container" style="display: none; margin-bottom: 1.5rem;">
+                            <div class="files-header" style="border-bottom: 1px solid var(--glass-border); padding-bottom: 0.75rem; margin-bottom: 1.25rem;">
+                                <h3 id="local-thumbnail-doc-title" style="font-size: 1.15rem; font-family: var(--font-display);">Páginas do Documento</h3>
+                                <div class="files-actions">
+                                    <button class="text-btn" onclick="selectAllThumbnails('local', true)">Selecionar Todas</button>
+                                    <button class="text-btn" onclick="invertThumbnailsSelection('local')" title="Desmarca as páginas selecionadas e seleciona todas as outras">Inverter Seleção</button>
+                                    <button class="text-btn" onclick="selectAllThumbnails('local', false)">Limpar Seleção</button>
+                                </div>
+                            </div>
+                            <div id="local-thumbnails-grid" class="thumbnail-grid">
+                                <!-- Dynamic thumbnails -->
+                            </div>
+                        </div>
+
+                        <!-- Action Parameters Area -->
+                        <div id="local-params-area" class="params-area glass-dark">
+                            <!-- Merge Parameters -->
+                            <div id="params-local-merge" class="param-panel active">
+                                <h4 class="param-title">Opções de Mesclagem</h4>
+                                <div class="param-merge-options">
+                                    <label class="checkbox-label" style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1.25rem; cursor: pointer; font-weight: 500; font-size: 0.95rem;">
+                                        <input type="checkbox" id="local-merge-batch" onchange="toggleBatchMerge()" class="custom-checkbox">
+                                        Mesclar em Lote (Anexar um arquivo base a cada PDF individualmente)
+                                    </label>
+                                    
+                                    <div class="param-row">
+                                        <!-- Normal Merge Options -->
+                                        <div class="param-group" id="group-merge-normal">
+                                            <label for="local-merge-name">Nome do Arquivo de Saída</label>
+                                            <input type="text" id="local-merge-name" value="mesclado_resultado.pdf">
+                                        </div>
+                                        
+                                        <!-- Batch Merge Options (Hidden by default) -->
+                                        <div class="param-group" id="group-merge-batch-file" style="display: none;">
+                                            <label for="local-merge-base-file">Selecione o Arquivo Base (ex: Procuração)</label>
+                                            <select id="local-merge-base-file" style="background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); border-radius: var(--border-radius-md); padding: 0.75rem 1rem; color: var(--text-primary); outline: none; font-family: var(--font-sans); font-size: 0.95rem; height: 46px;">
+                                                <!-- Populated dynamically -->
+                                            </select>
+                                        </div>
+                                        <div class="param-group" id="group-merge-batch-pos" style="display: none;">
+                                            <label for="local-merge-base-pos">Posição do Arquivo Base</label>
+                                            <select id="local-merge-base-pos" style="background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); border-radius: var(--border-radius-md); padding: 0.75rem 1rem; color: var(--text-primary); outline: none; font-family: var(--font-sans); font-size: 0.95rem; height: 46px;">
+                                                <option value="after">Anexar ao final (Depois do documento)</option>
+                                                <option value="before">Anexar ao início (Antes do documento)</option>
+                                            </select>
+                                        </div>
+                                        
+                                        <button class="action-btn" onclick="runLocalAction('merge')">
+                                            <svg viewBox="0 0 24 24" width="20" height="20" class="btn-icon"><path d="M19 12h-2v3h-3v2h5v-5zM7 9h3V7H5v5h2V9zm14-6H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H3V5h18v14z" fill="currentColor"/></svg>
+                                            <span id="btn-merge-text">Mesclar Selecionados</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Compress Parameters -->
+                            <div id="params-local-compress" class="param-panel">
+                                <div class="compress-header-row">
+                                    <h4 class="param-title" style="margin-bottom: 0;">Opções de Compactação</h4>
+                                    <span id="local-compress-orig-size" class="compress-orig-badge" style="display: none;"></span>
+                                </div>
+                                <div class="compress-options">
+                                    <label class="compress-card">
+                                        <input type="radio" name="local-compress-level" value="extreme">
+                                        <div class="compress-card-inner">
+                                            <span class="level-badge badge-extreme">Alta</span>
+                                            <span class="level-title">Alta Compressão</span>
+                                            <span class="level-desc">Menor qualidade, arquivos minúsculos.</span>
+                                            <div class="level-size-preview" id="local-compress-size-extreme">
+                                                <span class="size-muted">Selecione um PDF</span>
+                                            </div>
+                                        </div>
+                                    </label>
+                                    <label class="compress-card">
+                                        <input type="radio" name="local-compress-level" value="recommended" checked>
+                                        <div class="compress-card-inner">
+                                            <span class="level-badge badge-recommended">Média</span>
+                                            <span class="level-title">Recomendada</span>
+                                            <span class="level-desc">Boa qualidade e redução ótima.</span>
+                                            <div class="level-size-preview" id="local-compress-size-recommended">
+                                                <span class="size-muted">Selecione um PDF</span>
+                                            </div>
+                                        </div>
+                                    </label>
+                                    <label class="compress-card">
+                                        <input type="radio" name="local-compress-level" value="low">
+                                        <div class="compress-card-inner">
+                                            <span class="level-badge badge-low">Baixa</span>
+                                            <span class="level-title">Baixa Compressão</span>
+                                            <span class="level-desc">Alta qualidade, menor redução.</span>
+                                            <div class="level-size-preview" id="local-compress-size-low">
+                                                <span class="size-muted">Selecione um PDF</span>
+                                            </div>
+                                        </div>
+                                    </label>
+                                </div>
+                                <div class="param-row-end">
+                                    <button class="action-btn" onclick="runLocalAction('compress')">
+                                        <svg viewBox="0 0 24 24" width="20" height="20" class="btn-icon"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM19 18H6c-2.21 0-4-1.79-4-4 0-2.05 1.53-3.76 3.56-3.97l1.07-.11.5-.95C8.08 7.14 9.94 6 12 6c2.62 0 4.88 1.86 5.39 4.43l.3 1.5 1.53.11c1.56.1 2.78 1.41 2.78 2.96 0 1.65-1.35 3-3 3zm-5.55-6v3h-2.9v-3H8l4-4 4 4h-2.55z" fill="currentColor"/></svg>
+                                        Compactar Selecionados
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Split Parameters -->
+                            <div id="params-local-split" class="param-panel">
+                                <h4 class="param-title">Opções de Divisão</h4>
+                                <div class="param-row">
+                                    <div class="param-group">
+                                        <label for="local-split-ranges">Páginas / Intervalos (Ex: 1-3, 5, 8-12)</label>
+                                        <input type="text" id="local-split-ranges" placeholder="Insira o intervalo...">
+                                    </div>
+                                    <div class="param-group">
+                                        <label for="local-split-name">Nome do Arquivo de Saída</label>
+                                        <input type="text" id="local-split-name" value="dividido_resultado.pdf">
+                                    </div>
+                                    <button class="action-btn" onclick="runLocalAction('split')">
+                                        <svg viewBox="0 0 24 24" width="20" height="20" class="btn-icon"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z" fill="currentColor"/></svg>
+                                        Dividir Selecionado
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- JPG to PDF Parameters -->
+                            <div id="params-local-jpg_to_pdf" class="param-panel">
+                                <h4 class="param-title">Converter Imagem para PDF</h4>
+                                <div class="param-row">
+                                    <div class="param-group" style="width: 100%;">
+                                        <label for="local-jpg_to_pdf-name">Nome do Arquivo de Saída</label>
+                                        <input type="text" id="local-jpg_to_pdf-name" value="imagem_convertida.pdf">
+                                    </div>
+                                    <div style="display: flex; gap: 1rem; width: 100%;">
+                                        <button class="action-btn" style="flex: 1;" onclick="runLocalAction('jpg_to_pdf', true)">
+                                            <svg viewBox="0 0 24 24" width="20" height="20" class="btn-icon"><path d="M19 8H5v14h14V8zm2-2v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h3V3a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v2h3a1 1 0 0 1 1 1z" fill="currentColor"/></svg>
+                                            Converter e Mesclar Único Arquivo
+                                        </button>
+                                        <button class="action-btn" style="flex: 1; background: rgba(255,255,255,0.06); color: var(--text-primary); border: 1px solid var(--glass-border);" onclick="runLocalAction('jpg_to_pdf', false)">
+                                            <svg viewBox="0 0 24 24" width="20" height="20" class="btn-icon"><path d="M20 6h-8l-2-2H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm-5 3c1.1 0 2 .9 2 2s-.9 2-2 2-2-.9-2-2 .9-2 2-2zm4 8h-8v-1c0-1.33 2.67-2 4-2s4 .67 4 2v1z" fill="currentColor"/></svg>
+                                            Converter Separadamente
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <!-- PDF to JPG Parameters -->
+                            <div id="params-local-pdf_to_jpg" class="param-panel">
+                                <h4 class="param-title">Converter PDF para Imagem (JPG)</h4>
+                                <div class="param-row">
+                                    <p class="input-tip" style="flex: 1; margin-bottom: 0;">Cada página do PDF será salva como um arquivo de imagem individual na pasta de saída.</p>
+                                    <button class="action-btn" onclick="runLocalAction('pdf_to_jpg')">
+                                        <svg viewBox="0 0 24 24" width="20" height="20" class="btn-icon"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z" fill="currentColor"/></svg>
+                                        Converter para JPG
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Word to PDF Parameters -->
+                            <div id="params-local-docx_to_pdf" class="param-panel">
+                                <h4 class="param-title">Converter Word para PDF</h4>
+                                <div class="param-row">
+                                    <div class="param-group">
+                                        <label for="local-docx_to_pdf-name">Nome do Arquivo de Saída</label>
+                                        <input type="text" id="local-docx_to_pdf-name" value="documento_convertido.pdf">
+                                    </div>
+                                    <button class="action-btn" onclick="runLocalAction('docx_to_pdf')">
+                                        <svg viewBox="0 0 24 24" width="20" height="20" class="btn-icon"><path d="M19 8H5v14h14V8zm2-2v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h3V3a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v2h3a1 1 0 0 1 1 1z" fill="currentColor"/></svg>
+                                        Converter para PDF
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- PDF to Word Parameters -->
+                            <div id="params-local-pdf_to_docx" class="param-panel">
+                                <h4 class="param-title">Converter PDF para Word</h4>
+                                <div class="param-row">
+                                    <div class="param-group">
+                                        <label for="local-pdf_to_docx-name">Nome do Arquivo de Saída</label>
+                                        <input type="text" id="local-pdf_to_docx-name" value="documento_editavel.docx">
+                                    </div>
+                                    <button class="action-btn" onclick="runLocalAction('pdf_to_docx')">
+                                        <svg viewBox="0 0 24 24" width="20" height="20" class="btn-icon"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z" fill="currentColor"/></svg>
+                                        Converter para Word
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Excel to PDF Parameters -->
+                            <div id="params-local-xlsx_to_pdf" class="param-panel">
+                                <h4 class="param-title">Converter Excel para PDF</h4>
+                                <div class="param-row">
+                                    <div class="param-group">
+                                        <label for="local-xlsx_to_pdf-name">Nome do Arquivo de Saída</label>
+                                        <input type="text" id="local-xlsx_to_pdf-name" value="planilha_convertida.pdf">
+                                    </div>
+                                    <button class="action-btn" onclick="runLocalAction('xlsx_to_pdf')">
+                                        <svg viewBox="0 0 24 24" width="20" height="20" class="btn-icon"><path d="M19 8H5v14h14V8zm2-2v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h3V3a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v2h3a1 1 0 0 1 1 1z" fill="currentColor"/></svg>
+                                        Converter para PDF
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- PDF to Excel Parameters -->
+                            <div id="params-local-pdf_to_excel" class="param-panel">
+                                <h4 class="param-title">Converter PDF para Excel</h4>
+                                <div class="param-row">
+                                    <div class="param-group">
+                                        <label for="local-pdf_to_excel-name">Nome do Arquivo de Saída</label>
+                                        <input type="text" id="local-pdf_to_excel-name" value="tabelas_extraidas.xlsx">
+                                    </div>
+                                    <button class="action-btn" onclick="runLocalAction('pdf_to_excel')">
+                                        <svg viewBox="0 0 24 24" width="20" height="20" class="btn-icon"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z" fill="currentColor"/></svg>
+                                        Converter para Excel
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div> <!-- Closes local-folder-workspace -->
+            </div> <!-- Closes mode-local-container -->
+
+                <!-- ================= MODO UPLOAD ================= -->
+                <div id="mode-upload-container" class="mode-panel">
+                    <!-- Upload Conversion Header -->
+                    <div id="upload-convert-header" class="convert-header" style="display: none; align-items: center; gap: 1rem; margin-bottom: 1.5rem;">
+                        <button class="sort-btn" onclick="backToUploadConvertSelector()" style="width: auto; padding: 0 1rem; height: 38px; font-weight: 600; display: flex; align-items: center; gap: 0.35rem;">
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg> Voltar
+                        </button>
+                        <h3 style="font-family: var(--font-display); font-size: 1.4rem; font-weight: 600;" id="upload-convert-title">Converter Documentos</h3>
+                    </div>
+
+                    <!-- Upload Conversion Selector Grid -->
+                    <div id="upload-convert-selector" class="convert-grid" style="display: none;">
+                        <div class="convert-card" onclick="selectConvertTool('jpg_to_pdf')">
+                            <div class="convert-card-icon img-pdf">JPG ➔ PDF</div>
+                            <h4>JPG para PDF</h4>
+                            <p>Converter fotos/imagens em documento PDF.</p>
+                        </div>
+                        <div class="convert-card" onclick="selectConvertTool('pdf_to_jpg')">
+                            <div class="convert-card-icon pdf-img">PDF ➔ JPG</div>
+                            <h4>PDF para JPG</h4>
+                            <p>Extrair todas as páginas do PDF em imagens individuais.</p>
+                        </div>
+                        <div class="convert-card" onclick="selectConvertTool('docx_to_pdf')">
+                            <div class="convert-card-icon word-pdf">Word ➔ PDF</div>
+                            <h4>Word para PDF</h4>
+                            <p>Converter arquivos Word (DOCX/DOC) em PDF.</p>
+                        </div>
+                        <div class="convert-card" onclick="selectConvertTool('pdf_to_docx')">
+                            <div class="convert-card-icon pdf-word">PDF ➔ Word</div>
+                            <h4>PDF para Word</h4>
+                            <p>Transformar PDFs em documentos Word editáveis.</p>
+                        </div>
+                        <div class="convert-card" onclick="selectConvertTool('xlsx_to_pdf')">
+                            <div class="convert-card-icon excel-pdf">Excel ➔ PDF</div>
+                            <h4>Excel para PDF</h4>
+                            <p>Converter planilhas de cálculo em PDF.</p>
+                        </div>
+                        <div class="convert-card" onclick="selectConvertTool('pdf_to_excel')">
+                            <div class="convert-card-icon pdf-excel">PDF ➔ Excel</div>
+                            <h4>PDF para Excel</h4>
+                            <p>Extrair tabelas do PDF direto para planilhas.</p>
+                        </div>
+                    </div>
+
+                    <div id="upload-files-workspace">
+                        <div id="drop-zone" class="drop-zone" ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDrop(event)" onclick="triggerFileInput()">
+                        <div class="drop-zone-content">
+                            <svg viewBox="0 0 24 24" width="60" height="60" class="upload-cloud-icon">
+                                <path fill="none" d="M0 0h24v24H0z"/>
+                                <path d="M12.414 5H21a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h7.414l2 2zM4 5v14h16V7h-8.414l-2-2H4zm8 3v3H9v2h3v3h2v-3h3v-2h-3V8h-2z" fill="currentColor"/>
+                            </svg>
+                            <h3>Arraste e solte seus PDFs aqui</h3>
+                            <p>ou clique para selecionar do seu computador</p>
+                        </div>
+                        <input type="file" id="file-input" multiple accept=".pdf" style="display: none;" onchange="handleFileSelect(event)">
+                    </div>
+
+                    <!-- Upload File List Area -->
+                    <div id="upload-files-area" class="local-files-area" style="display: none; margin-top: 2rem;">
+                        <div class="files-header">
+                            <h3>Arquivos Carregados (<span id="upload-files-count">0</span>)</h3>
+                            <button class="text-btn danger" onclick="clearUploadFiles()">Remover Todos</button>
+                        </div>
+                        
+                        <div id="upload-files-list" class="files-card-grid">
+                            <!-- Dynamic cards -->
+                        </div>
+
+                        <!-- Toolbar inferior de exibição -->
+                        <div class="files-bottom-toolbar">
+                            <div class="toolbar-left">
+                                <button class="bottom-tool-btn" id="upload-view-btn" onclick="toggleViewMode('upload')" title="Alternar Visualização">
+                                    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M4 11h5V5H4v6zm0 7h5v-6H4v6zm6 0h5v-6h-5v6zm6 0h5v-6h-5v6zm-6-7h5V5h-5v6zm6-6v6h5V5h-5z"/></svg>
+                                </button>
+                                <button class="bottom-tool-btn" onclick="sortFiles('upload', 'asc')" title="Ordenar A-Z">
+                                    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M9 3L5 6.99h3V14h2V6.99h3L9 3zm7 14.01V10h-2v7.01h-3L15 21l4-3.99h-3z"/></svg>
+                                    <span style="font-size: 0.75rem; font-weight: bold; margin-left: -5px;">A</span>
+                                </button>
+                                <button class="bottom-tool-btn" onclick="sortFiles('upload', 'desc')" title="Ordenar Z-A">
+                                    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M9 3L5 6.99h3V14h2V6.99h3L9 3zm7 14.01V10h-2v7.01h-3L15 21l4-3.99h-3z"/></svg>
+                                    <span style="font-size: 0.75rem; font-weight: bold; margin-left: -5px;">Z</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Upload Split Visual Page Selector -->
+                        <div id="upload-split-thumbnails-container" style="display: none; margin-bottom: 1.5rem;">
+                            <div class="files-header" style="border-bottom: 1px solid var(--glass-border); padding-bottom: 0.75rem; margin-bottom: 1.25rem;">
+                                <h3 id="upload-thumbnail-doc-title" style="font-size: 1.15rem; font-family: var(--font-display);">Páginas do Documento</h3>
+                                <div class="files-actions">
+                                    <button class="text-btn" onclick="selectAllThumbnails('upload', true)">Selecionar Todas</button>
+                                    <button class="text-btn" onclick="invertThumbnailsSelection('upload')" title="Desmarca as páginas selecionadas e seleciona todas as outras">Inverter Seleção</button>
+                                    <button class="text-btn" onclick="selectAllThumbnails('upload', false)">Limpar Seleção</button>
+                                </div>
+                            </div>
+                            <div id="upload-thumbnails-grid" class="thumbnail-grid">
+                                <!-- Dynamic thumbnails -->
+                            </div>
+                        </div>
+
+                        <!-- Action Parameters Area for Upload -->
+                        <div id="upload-params-area" class="params-area glass-dark">
+                            <!-- Upload Merge -->
+                            <div id="params-upload-merge" class="param-panel active">
+                                <h4 class="param-title">Mesclar PDFs Enviados</h4>
+                                <div class="param-merge-options">
+                                    <label class="checkbox-label" style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1.25rem; cursor: pointer; font-weight: 500; font-size: 0.95rem;">
+                                        <input type="checkbox" id="upload-merge-batch" onchange="toggleUploadBatchMerge()" class="custom-checkbox">
+                                        Mesclar em Lote (Anexar um arquivo base a cada PDF individualmente - Baixa em ZIP)
+                                    </label>
+                                    
+                                    <div class="param-row">
+                                        <!-- Normal Upload Merge Options -->
+                                        <div class="param-group" id="group-upload-merge-normal">
+                                            <label for="upload-merge-name">Nome do Arquivo de Saída</label>
+                                            <input type="text" id="upload-merge-name" value="mesclado_resultado.pdf">
+                                        </div>
+                                        
+                                        <!-- Batch Upload Merge Options (Hidden by default) -->
+                                        <div class="param-group" id="group-upload-merge-batch-file" style="display: none;">
+                                            <label for="upload-merge-base-file">Selecione o Arquivo Base (ex: Procuração)</label>
+                                            <select id="upload-merge-base-file" style="background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); border-radius: var(--border-radius-md); padding: 0.75rem 1rem; color: var(--text-primary); outline: none; font-family: var(--font-sans); font-size: 0.95rem; height: 46px;">
+                                                <!-- Populated dynamically -->
+                                            </select>
+                                        </div>
+                                        <div class="param-group" id="group-upload-merge-batch-pos" style="display: none;">
+                                            <label for="upload-merge-base-pos">Posição do Arquivo Base</label>
+                                            <select id="upload-merge-base-pos" style="background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border); border-radius: var(--border-radius-md); padding: 0.75rem 1rem; color: var(--text-primary); outline: none; font-family: var(--font-sans); font-size: 0.95rem; height: 46px;">
+                                                <option value="after">Anexar ao final (Depois do documento)</option>
+                                                <option value="before">Anexar ao início (Antes do documento)</option>
+                                            </select>
+                                        </div>
+                                        
+                                        <button class="action-btn" onclick="runUploadAction('merge')">
+                                            <svg viewBox="0 0 24 24" width="20" height="20" class="btn-icon"><path d="M19 12h-2v3h-3v2h5v-5zM7 9h3V7H5v5h2V9zm14-6H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H3V5h18v14z" fill="currentColor"/></svg>
+                                            <span id="btn-upload-merge-text">Mesclar e Baixar PDF</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Upload Compress -->
+                            <div id="params-upload-compress" class="param-panel">
+                                <div class="compress-header-row">
+                                    <h4 class="param-title" style="margin-bottom: 0;">Compactar PDF Enviado</h4>
+                                    <span id="upload-compress-orig-size" class="compress-orig-badge" style="display: none;"></span>
+                                </div>
+                                <div class="compress-options">
+                                    <label class="compress-card">
+                                        <input type="radio" name="upload-compress-level" value="extreme">
+                                        <div class="compress-card-inner">
+                                            <span class="level-badge badge-extreme">Alta</span>
+                                            <span class="level-title">Alta Compressão</span>
+                                            <span class="level-desc">Menor qualidade, arquivos minúsculos.</span>
+                                            <div class="level-size-preview" id="upload-compress-size-extreme">
+                                                <span class="size-muted">Envie um PDF</span>
+                                            </div>
+                                        </div>
+                                    </label>
+                                    <label class="compress-card">
+                                        <input type="radio" name="upload-compress-level" value="recommended" checked>
+                                        <div class="compress-card-inner">
+                                            <span class="level-badge badge-recommended">Média</span>
+                                            <span class="level-title">Recomendada</span>
+                                            <span class="level-desc">Boa qualidade e redução ótima.</span>
+                                            <div class="level-size-preview" id="upload-compress-size-recommended">
+                                                <span class="size-muted">Envie um PDF</span>
+                                            </div>
+                                        </div>
+                                    </label>
+                                    <label class="compress-card">
+                                        <input type="radio" name="upload-compress-level" value="low">
+                                        <div class="compress-card-inner">
+                                            <span class="level-badge badge-low">Baixa</span>
+                                            <span class="level-title">Baixa Compressão</span>
+                                            <span class="level-desc">Alta qualidade, menor redução.</span>
+                                            <div class="level-size-preview" id="upload-compress-size-low">
+                                                <span class="size-muted">Envie um PDF</span>
+                                            </div>
+                                        </div>
+                                    </label>
+                                </div>
+                                <div class="param-row-end" style="margin-top: 1.5rem;">
+                                    <button class="action-btn" onclick="runUploadAction('compress')">
+                                        <svg viewBox="0 0 24 24" width="20" height="20" class="btn-icon"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM19 18H6c-2.21 0-4-1.79-4-4 0-2.05 1.53-3.76 3.56-3.97l1.07-.11.5-.95C8.08 7.14 9.94 6 12 6c2.62 0 4.88 1.86 5.39 4.43l.3 1.5 1.53.11c1.56.1 2.78 1.41 2.78 2.96 0 1.65-1.35 3-3 3zm-5.55-6v3h-2.9v-3H8l4-4 4 4h-2.55z" fill="currentColor"/></svg>
+                                        Compactar e Baixar PDF
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Upload Split -->
+                            <div id="params-upload-split" class="param-panel">
+                                <h4 class="param-title">Dividir PDF Enviado</h4>
+                                <div class="param-row">
+                                    <div class="param-group">
+                                        <label for="upload-split-ranges">Páginas / Intervalos (Ex: 1-3, 5, 8-12)</label>
+                                        <input type="text" id="upload-split-ranges" placeholder="Insira o intervalo...">
+                                    </div>
+                                    <button class="action-btn" onclick="runUploadAction('split')">
+                                        <svg viewBox="0 0 24 24" width="20" height="20" class="btn-icon"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z" fill="currentColor"/></svg>
+                                        Dividir e Baixar PDF
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Upload JPG to PDF Parameters -->
+                            <div id="params-upload-jpg_to_pdf" class="param-panel">
+                                <h4 class="param-title">Converter Imagem para PDF</h4>
+                                <div class="param-row">
+                                    <div class="param-group" style="width: 100%;">
+                                        <label for="upload-jpg_to_pdf-name">Nome do Arquivo de Saída</label>
+                                        <input type="text" id="upload-jpg_to_pdf-name" value="imagem_convertida.pdf">
+                                    </div>
+                                    <div style="display: flex; gap: 1rem; width: 100%;">
+                                        <button class="action-btn" style="flex: 1;" onclick="runUploadAction('jpg_to_pdf', true)">
+                                            <svg viewBox="0 0 24 24" width="20" height="20" class="btn-icon"><path d="M19 8H5v14h14V8zm2-2v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h3V3a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v2h3a1 1 0 0 1 1 1z" fill="currentColor"/></svg>
+                                            Converter e Mesclar Único Arquivo
+                                        </button>
+                                        <button class="action-btn" style="flex: 1; background: rgba(255,255,255,0.06); color: var(--text-primary); border: 1px solid var(--glass-border);" onclick="runUploadAction('jpg_to_pdf', false)">
+                                            <svg viewBox="0 0 24 24" width="20" height="20" class="btn-icon"><path d="M20 6h-8l-2-2H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm-5 3c1.1 0 2 .9 2 2s-.9 2-2 2-2-.9-2-2 .9-2 2-2zm4 8h-8v-1c0-1.33 2.67-2 4-2s4 .67 4 2v1z" fill="currentColor"/></svg>
+                                            Converter Separadamente
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <!-- Upload PDF to JPG Parameters -->
+                            <div id="params-upload-pdf_to_jpg" class="param-panel">
+                                <h4 class="param-title">Converter PDF para Imagem (JPG)</h4>
+                                <div class="param-row-end">
+                                    <button class="action-btn" onclick="runUploadAction('pdf_to_jpg')">
+                                        <svg viewBox="0 0 24 24" width="20" height="20" class="btn-icon"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z" fill="currentColor"/></svg>
+                                        Converter e Baixar JPG
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Upload Word to PDF Parameters -->
+                            <div id="params-upload-docx_to_pdf" class="param-panel">
+                                <h4 class="param-title">Converter Word para PDF</h4>
+                                <div class="param-row">
+                                    <div class="param-group">
+                                        <label for="upload-docx_to_pdf-name">Nome do Arquivo de Saída</label>
+                                        <input type="text" id="upload-docx_to_pdf-name" value="documento_convertido.pdf">
+                                    </div>
+                                    <button class="action-btn" onclick="runUploadAction('docx_to_pdf')">
+                                        <svg viewBox="0 0 24 24" width="20" height="20" class="btn-icon"><path d="M19 8H5v14h14V8zm2-2v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h3V3a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v2h3a1 1 0 0 1 1 1z" fill="currentColor"/></svg>
+                                        Converter e Baixar PDF
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Upload PDF to Word Parameters -->
+                            <div id="params-upload-pdf_to_docx" class="param-panel">
+                                <h4 class="param-title">Converter PDF para Word</h4>
+                                <div class="param-row">
+                                    <div class="param-group">
+                                        <label for="upload-pdf_to_docx-name">Nome do Arquivo de Saída</label>
+                                        <input type="text" id="upload-pdf_to_docx-name" value="documento_editavel.docx">
+                                    </div>
+                                    <button class="action-btn" onclick="runUploadAction('pdf_to_docx')">
+                                        <svg viewBox="0 0 24 24" width="20" height="20" class="btn-icon"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z" fill="currentColor"/></svg>
+                                        Converter e Baixar Word
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Upload Excel to PDF Parameters -->
+                            <div id="params-upload-xlsx_to_pdf" class="param-panel">
+                                <h4 class="param-title">Converter Excel para PDF</h4>
+                                <div class="param-row">
+                                    <div class="param-group">
+                                        <label for="upload-xlsx_to_pdf-name">Nome do Arquivo de Saída</label>
+                                        <input type="text" id="upload-xlsx_to_pdf-name" value="planilha_convertida.pdf">
+                                    </div>
+                                    <button class="action-btn" onclick="runUploadAction('xlsx_to_pdf')">
+                                        <svg viewBox="0 0 24 24" width="20" height="20" class="btn-icon"><path d="M19 8H5v14h14V8zm2-2v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h3V3a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v2h3a1 1 0 0 1 1 1z" fill="currentColor"/></svg>
+                                        Converter e Baixar PDF
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Upload PDF to Excel Parameters -->
+                            <div id="params-upload-pdf_to_excel" class="param-panel">
+                                <h4 class="param-title">Converter PDF para Excel</h4>
+                                <div class="param-row">
+                                    <div class="param-group">
+                                        <label for="upload-pdf_to_excel-name">Nome do Arquivo de Saída</label>
+                                        <input type="text" id="upload-pdf_to_excel-name" value="tabelas_extraidas.xlsx">
+                                    </div>
+                                    <button class="action-btn" onclick="runUploadAction('pdf_to_excel')">
+                                        <svg viewBox="0 0 24 24" width="20" height="20" class="btn-icon"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z" fill="currentColor"/></svg>
+                                        Converter e Baixar Excel
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div> <!-- Closes upload-files-workspace -->
+            </div> <!-- Closes mode-upload-container -->
+
+            </div>
+        </div>
+
+        <!-- Notification Center -->
+        <div id="notification-box" class="notification-box" style="display: none;">
+            <div class="notification-content">
+                <span id="notification-message"></span>
+            </div>
+            <button class="notification-close" onclick="hideNotification()">×</button>
+        </div>
+
+        <!-- Global Loader Overlay -->
+        <div id="loader-overlay" class="loader-overlay" style="display: none;">
+            <div class="loader-card glass-dark">
+                <div class="spinner"></div>
+                <h3 id="loader-title">Processando...</h3>
+                <p id="loader-desc">Aguarde enquanto operamos nos arquivos PDF localmente.</p>
+            </div>
+        </div>
+
+        <!-- Help Info Box -->
+        <footer class="app-footer">
+            <p>Criado especialmente para otimização e processamento ágil de documentações. 🛡️ Segurança offline garantida.</p>
+            <p class="developer-credit" style="margin-top: 0.5rem; font-size: 0.8rem; color: var(--text-muted); font-weight: 500;">
+                Desenvolvido por <span style="background: linear-gradient(135deg, var(--primary) 0%, var(--accent-purple) 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; font-weight: 700;">Gabriel Messias</span>
+            </p>
+        </footer>
+    </div>
+
+    <script src="/static/main.js?v=10"></script>
+    <script>
+        const CHANGELOG_VERSION = '2026-12-16-v2';
+        (function initChangelogDot() {
+            const dot = document.getElementById('changelog-dot');
+            if (dot && localStorage.getItem('rcpdftool_changelog_seen') === CHANGELOG_VERSION) {
+                dot.classList.add('seen');
+            }
+        })();
+
+        function toggleHelp() {
+            const modal = document.getElementById('help-modal');
+            modal.classList.toggle('active');
+        }
+        function closeHelpOnBackdrop(e) {
+            if (e.target === document.getElementById('help-modal')) toggleHelp();
+        }
+        function toggleChangelog() {
+            const modal = document.getElementById('changelog-modal');
+            const isOpening = !modal.classList.contains('active');
+            modal.classList.toggle('active');
+            if (isOpening) {
+                localStorage.setItem('rcpdftool_changelog_seen', CHANGELOG_VERSION);
+                const dot = document.getElementById('changelog-dot');
+                if (dot) dot.classList.add('seen');
+            }
+        }
+        function closeChangelogOnBackdrop(e) {
+            if (e.target === document.getElementById('changelog-modal')) toggleChangelog();
+        }
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                const helpModal = document.getElementById('help-modal');
+                if (helpModal && helpModal.classList.contains('active')) toggleHelp();
+                const changelogModal = document.getElementById('changelog-modal');
+                if (changelogModal && changelogModal.classList.contains('active')) toggleChangelog();
+            }
+        });
+    </script>
+    
+    <!-- Zoom Modal Overlay -->
+    <div id="zoom-modal" class="zoom-modal-overlay" onclick="closeZoomModal()">
+        
+        <!-- Toolbar -->
+        <div class="zoom-toolbar" onclick="event.stopPropagation()">
+            <div class="zoom-toolbar-group">
+                <button class="toolbar-btn" onclick="prevZoomPage()" title="Página Anterior">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M15.41 16.59L10.83 12l4.58-4.59L14 6l-6 6 6 6 1.41-1.41z"/></svg>
+                </button>
+                <span id="zoom-page-indicator" class="toolbar-text">1 / 1</span>
+                <button class="toolbar-btn" onclick="nextZoomPage()" title="Próxima Página">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M8.59 16.59L13.17 12 8.59 7.41 10 6l6 6-6 6-1.41-1.41z"/></svg>
+                </button>
+            </div>
+            
+            <div class="zoom-toolbar-group">
+                <button class="toolbar-btn" onclick="zoomModalOut()" title="Afastar (-)">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14zM7 9h5v1H7V9z"/></svg>
+                </button>
+                <button class="toolbar-btn" onclick="zoomModalIn()" title="Aproximar (+)">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14zM12 10h-2v2H9v-2H7V9h2V7h1v2h2v1z"/></svg>
+                </button>
+            </div>
+
+            <div class="zoom-toolbar-group">
+                <button class="toolbar-btn" onclick="rotateModalLeft()" title="Girar à Esquerda">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M7.11 8.53L5.7 7.11C4.8 8.27 4.24 9.61 4.07 11h2.02c.14-.87.49-1.72 1.02-2.47zM6.09 13H4.07c.17 1.39.73 2.73 1.63 3.89l1.41-1.42c-.52-.75-.87-1.59-1.02-2.47zm1.01 5.32c1.16.9 2.51 1.46 3.9 1.63v-2.02c-.87-.14-1.72-.49-2.47-1.02l-1.43 1.41zm5.8 0l-1.43-1.41c-.75.52-1.6.88-2.47 1.02v2.02c1.39-.17 2.74-.73 3.9-1.63zM10.5 4v1.5c3.04 0 5.5 2.46 5.5 5.5S13.54 16.5 10.5 16.5V18c3.87 0 7-3.13 7-7s-3.13-7-7-7z"/><path d="M10.5 0L5 5.5 10.5 11z"/></svg>
+                </button>
+                <button class="toolbar-btn" onclick="rotateModalRight()" title="Girar à Direita">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M15.5 5.5v-1.5c-3.04 0-5.5 2.46-5.5 5.5s2.46 5.5 5.5 5.5v1.5c3.87 0 7-3.13 7-7s-3.13-7-7-7zm-4.99 3.03c-.53.75-.88 1.6-1.02 2.47H7.47c.17-1.39.73-2.73 1.63-3.89l1.41 1.42zm1.02 6.94l-1.43 1.41c-1.16-.9-2.51-1.46-3.9-1.63v-2.02c.87.14 1.72.49 2.47 1.02zm5.8 0c1.16-.9 2.51-1.46 3.9-1.63v-2.02c-.87.14-1.72.49-2.47 1.02l-1.43 1.41zm-6.81.9l-1.41 1.42c.9 1.16 2.24 1.72 3.63 1.89v-2.02c-.75-.14-1.6-.49-2.22-1.29zM19.5 5.5L14 0v11z"/></svg>
+                </button>
+                <button id="btn-save-rotation" class="toolbar-btn" onclick="saveCurrentRotation()" title="Salvar Rotação no Arquivo" style="display: none; width: auto; padding: 0 0.75rem; gap: 0.35rem; background: var(--primary); color: #fff; font-size: 0.85rem; font-weight: 600; border-radius: 8px;">
+                    💾 Salvar Giro
+                </button>
+            </div>
+
+            <div class="zoom-toolbar-group">
+                <button class="toolbar-btn toolbar-close-btn" onclick="closeZoomModal()" title="Fechar">
+                    <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+                </button>
+            </div>
+        </div>
+
+        <div class="zoom-modal-content" id="zoom-modal-content" onclick="event.stopPropagation()">
+            <img id="zoom-modal-img" src="" alt="Zoomed PDF" style="transform: scale(1) rotate(0deg);">
+        </div>
+    </div>
+</body>
+</html>

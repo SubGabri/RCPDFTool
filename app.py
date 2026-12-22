@@ -1,0 +1,1469 @@
+import os
+import sys
+import uuid
+import shutil
+import socket
+import subprocess
+import html as html_escape
+import webbrowser
+import threading
+import time
+import winreg
+from urllib.parse import quote
+from flask import Flask, request, jsonify, render_template, send_file
+import fitz  # PyMuPDF
+
+# Evita erros de escrita/flush quando compilado com PyInstaller (console=False)
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, 'w', encoding='utf-8')
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, 'w', encoding='utf-8')
+
+def create_zip_from_files(files, zip_path):
+    import zipfile
+    used_names = {}
+    with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zf:
+        for file_path in files:
+            if os.path.exists(file_path):
+                arcname = os.path.basename(file_path)
+                if arcname in used_names:
+                    used_names[arcname] += 1
+                    base, ext = os.path.splitext(arcname)
+                    arcname = f"{base}_{used_names[arcname]}{ext}"
+                else:
+                    used_names[arcname] = 1
+                zf.write(file_path, arcname=arcname)
+
+def send_download(file_path, download_name=None):
+    if not download_name:
+        download_name = os.path.basename(file_path)
+    resp = send_file(file_path, as_attachment=True, download_name=download_name)
+    resp.headers['X-Download-Filename'] = quote(download_name)
+    resp.headers['Access-Control-Expose-Headers'] = 'Content-Disposition, X-Download-Filename'
+    return resp
+
+if getattr(sys, 'frozen', False):
+    # Caminhos do bundle PyInstaller
+    template_folder = os.path.join(sys._MEIPASS, 'templates')
+    static_folder = os.path.join(sys._MEIPASS, 'static')
+    app = Flask(__name__, template_folder=template_folder, static_folder=static_folder)
+    UPLOAD_FOLDER = os.path.join(os.environ.get('TEMP', os.path.dirname(os.path.abspath(__file__))), 'RCPDFTool_uploads')
+else:
+    app = Flask(__name__)
+    UPLOAD_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'temp_uploads')
+
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+
+def cleanup_temp_folder(max_age_seconds=3600):
+    """Remove arquivos e subpastas temporárias antigas de UPLOAD_FOLDER para não acumular lixo no disco."""
+    now = time.time()
+    if not os.path.exists(UPLOAD_FOLDER):
+        return
+    for entry in os.listdir(UPLOAD_FOLDER):
+        full_path = os.path.join(UPLOAD_FOLDER, entry)
+        try:
+            mtime = os.path.getmtime(full_path)
+            if (now - mtime) >= max_age_seconds:
+                if os.path.isdir(full_path):
+                    shutil.rmtree(full_path, ignore_errors=True)
+                else:
+                    os.remove(full_path)
+        except Exception:
+            pass
+
+# Limpa arquivos temporários de sessões anteriores ao iniciar
+cleanup_temp_folder(max_age_seconds=60)
+
+@app.route('/')
+def index():
+    return render_template('index.html')
+
+@app.route('/api/list-folder', methods=['POST'])
+def list_folder():
+    data = request.json or {}
+    folder_path = data.get('folder_path', '').strip()
+    
+    if not folder_path:
+        return jsonify({'error': 'Caminho da pasta é obrigatório.'}), 400
+        
+    if not os.path.exists(folder_path):
+        return jsonify({'error': 'O caminho especificado não existe.'}), 404
+        
+    if not os.path.isdir(folder_path):
+        return jsonify({'error': 'O caminho especificado não é uma pasta.'}), 400
+        
+    try:
+        allowed_extensions = ['.pdf', '.docx', '.doc', '.xlsx', '.xls', '.jpg', '.jpeg', '.png']
+        files_list = []
+        for filename in os.listdir(folder_path):
+            ext = os.path.splitext(filename)[1].lower()
+            if ext in allowed_extensions:
+                full_path = os.path.join(folder_path, filename)
+                size_bytes = os.path.getsize(full_path)
+                
+                pages = '-'
+                if ext == '.pdf':
+                    try:
+                        doc = fitz.open(full_path)
+                        pages = len(doc)
+                        doc.close()
+                    except Exception:
+                        pages = 'Erro'
+                
+                files_list.append({
+                    'name': filename,
+                    'ext': ext,
+                    'size': f"{size_bytes / (1024*1024):.2f} MB" if size_bytes >= 1024*1024 else f"{size_bytes / 1024:.1f} KB",
+                    'size_bytes': size_bytes,
+                    'pages': pages
+                })
+        
+        # Ordena por nome
+        files_list.sort(key=lambda x: x['name'].lower())
+        return jsonify({'files': files_list, 'folder_path': folder_path})
+        
+    except Exception as e:
+        return jsonify({'error': f"Erro ao listar pasta: {str(e)}"}), 500
+
+def parse_ranges(ranges_str, total_pages):
+    pages = []
+    parts = ranges_str.replace(" ", "").split(",")
+    for part in parts:
+        if not part:
+            continue
+        if "-" in part:
+            subparts = part.split("-")
+            if len(subparts) == 2:
+                try:
+                    start = int(subparts[0]) - 1
+                    end = int(subparts[1]) - 1
+                    start = max(0, min(start, total_pages - 1))
+                    end = max(0, min(end, total_pages - 1))
+                    if start <= end:
+                        pages.extend(range(start, end + 1))
+                    else:
+                        pages.extend(range(start, end - 1, -1))
+                except ValueError:
+                    pass
+        else:
+            try:
+                p = int(part) - 1
+                if 0 <= p < total_pages:
+                    pages.append(p)
+            except ValueError:
+                pass
+    return list(dict.fromkeys(pages))  # remove duplicates preserving order
+
+def compress_pdf_document(doc, level):
+    if level == "extreme":
+        dpi = 72
+        quality = 30
+    elif level == "recommended":
+        dpi = 120
+        quality = 60
+    else:  # low / high quality
+        dpi = 200
+        quality = 85
+        
+    doc.scrub(
+        metadata=True,
+        xml_metadata=True,
+        attached_files=True,
+        embedded_files=True,
+        thumbnails=True,
+        reset_fields=True
+    )
+    
+    try:
+        doc.rewrite_images(dpi_target=dpi, quality=quality, lossy=True)
+    except Exception as e:
+        print(f"Erro ao comprimir imagens: {e}")
+
+def _insert_image_into_pdf(out_pdf, img_path):
+    try:
+        from PIL import Image, ImageOps
+        import io
+        with Image.open(img_path) as im:
+            im = ImageOps.exif_transpose(im)
+            if im.mode in ('RGBA', 'LA') or (im.mode == 'P' and 'transparency' in im.info):
+                bg = Image.new('RGB', im.size, (255, 255, 255))
+                rgba = im.convert('RGBA')
+                bg.paste(rgba, mask=rgba.split()[3])
+                im = bg
+            elif im.mode != 'RGB':
+                im = im.convert('RGB')
+            buf = io.BytesIO()
+            im.save(buf, format='JPEG', quality=95)
+            img_bytes = buf.getvalue()
+        img_doc = fitz.open(stream=img_bytes, filetype="jpeg")
+    except Exception:
+        img_doc = fitz.open(img_path)
+
+    pdfbytes = img_doc.convert_to_pdf()
+    img_doc.close()
+    img_pdf = fitz.open("pdf", pdfbytes)
+    out_pdf.insert_pdf(img_pdf)
+    img_pdf.close()
+
+def convert_jpg_to_pdf(input_path, output_path):
+    doc = fitz.open()
+    _insert_image_into_pdf(doc, input_path)
+    doc.save(output_path, garbage=4, deflate=True)
+    doc.close()
+
+def convert_images_to_single_pdf(input_paths, output_path):
+    out_pdf = fitz.open()
+    for p in input_paths:
+        if os.path.exists(p):
+            _insert_image_into_pdf(out_pdf, p)
+    out_pdf.save(output_path, garbage=4, deflate=True)
+    out_pdf.close()
+
+def convert_pdf_to_jpg(input_path, output_dir, base_name):
+    doc = fitz.open(input_path)
+    total = len(doc)
+    generated_files = []
+    for i, page in enumerate(doc):
+        pix = page.get_pixmap(dpi=150)
+        if total == 1:
+            img_name = f"{base_name}.jpg"
+        else:
+            img_name = f"{base_name}_pagina_{i+1}.jpg"
+        img_path = os.path.join(output_dir, img_name)
+        pix.save(img_path)
+        generated_files.append(img_path)
+    doc.close()
+    return generated_files
+
+def _render_html_to_pdf(html_content, output_path, landscape=False):
+    story = fitz.Story(html=html_content)
+    writer = fitz.DocumentWriter(output_path)
+    mediabox = fitz.paper_rect('a4-l' if landscape else 'a4')
+    where = mediabox + (36, 36, -36, -36)
+    more = 1
+    while more:
+        device = writer.begin_page(mediabox)
+        more, _ = story.place(where)
+        story.draw(device)
+        writer.end_page()
+    writer.close()
+
+def _fallback_docx_to_pdf(input_path, output_path):
+    from docx import Document
+    doc = Document(input_path)
+    html_parts = [
+        '<html><head><style>'
+        'body { font-family: sans-serif; font-size: 10.5pt; line-height: 1.45; color: #111827; }'
+        'h1 { font-size: 16pt; margin: 10pt 0 6pt 0; }'
+        'h2 { font-size: 13pt; margin: 8pt 0 4pt 0; }'
+        'h3 { font-size: 11.5pt; margin: 6pt 0 4pt 0; }'
+        'p { margin: 0 0 6pt 0; }'
+        'table { border-collapse: collapse; width: 100%; margin: 8pt 0; font-size: 9.5pt; }'
+        'td, th { border: 1px solid #9ca3af; padding: 4px 6px; }'
+        '</style></head><body>'
+    ]
+    for para in doc.paragraphs:
+        text = html_escape.escape(para.text)
+        if not text.strip():
+            html_parts.append('<p>&nbsp;</p>')
+            continue
+        style_name = (para.style.name or '').lower() if para.style else ''
+        if 'heading 1' in style_name or 'título 1' in style_name:
+            html_parts.append(f'<h1>{text}</h1>')
+        elif 'heading 2' in style_name or 'título 2' in style_name:
+            html_parts.append(f'<h2>{text}</h2>')
+        elif 'heading' in style_name or 'título' in style_name:
+            html_parts.append(f'<h3>{text}</h3>')
+        else:
+            html_parts.append(f'<p>{text}</p>')
+
+    for table in doc.tables:
+        html_parts.append('<table>')
+        for row in table.rows:
+            html_parts.append('<tr>')
+            for cell in row.cells:
+                cell_text = html_escape.escape(cell.text.strip()).replace('\n', '<br/>')
+                html_parts.append(f'<td>{cell_text}</td>')
+            html_parts.append('</tr>')
+        html_parts.append('</table>')
+
+    if len(html_parts) == 1:
+        html_parts.append('<p>&nbsp;</p>')
+    html_parts.append('</body></html>')
+    _render_html_to_pdf(''.join(html_parts), output_path, landscape=False)
+
+def convert_docx_to_pdf(input_path, output_path):
+    abs_in = os.path.abspath(input_path)
+    abs_out = os.path.abspath(output_path)
+    com_error = None
+
+    try:
+        import pythoncom
+        import win32com.client
+        pythoncom.CoInitialize()
+        word = None
+        doc = None
+        try:
+            word = win32com.client.Dispatch("Word.Application")
+            word.Visible = False
+            word.DisplayAlerts = 0
+            doc = word.Documents.Open(abs_in, ReadOnly=True)
+            doc.SaveAs(abs_out, FileFormat=17)  # 17 = wdFormatPDF
+        finally:
+            if doc is not None:
+                try: doc.Close(False)
+                except Exception: pass
+            if word is not None:
+                try: word.Quit()
+                except Exception: pass
+            pythoncom.CoUninitialize()
+        if os.path.exists(abs_out) and os.path.getsize(abs_out) > 0:
+            return
+    except Exception as e:
+        com_error = e
+
+    # Fallback nativo Python (funciona mesmo sem Office ou sem impressora configurada)
+    if abs_in.lower().endswith('.docx'):
+        try:
+            _fallback_docx_to_pdf(abs_in, abs_out)
+            if os.path.exists(abs_out) and os.path.getsize(abs_out) > 0:
+                return
+        except Exception as fallback_err:
+            raise Exception(f"Erro ao converter Word para PDF: {fallback_err} (Erro COM: {com_error})")
+
+    raise Exception(f"Erro ao converter arquivo Word para PDF: {com_error}")
+
+def convert_pdf_to_docx(input_path, output_path):
+    abs_in = os.path.abspath(input_path)
+    abs_out = os.path.abspath(output_path)
+    try:
+        from pdf2docx import Converter
+        cv = Converter(abs_in)
+        try:
+            cv.convert(abs_out, start=0, end=None)
+        finally:
+            cv.close()
+        if os.path.exists(abs_out) and os.path.getsize(abs_out) > 0:
+            return
+    except Exception as primary_err:
+        # Fallback usando python-docx + PyMuPDF caso pdf2docx falhe em algum PDF específico
+        try:
+            from docx import Document
+            from docx.shared import Inches
+            import io
+            wdoc = Document()
+            pdf_doc = fitz.open(abs_in)
+            for idx, page in enumerate(pdf_doc):
+                text = page.get_text("text").strip()
+                if text:
+                    for line in text.splitlines():
+                        wdoc.add_paragraph(line)
+                else:
+                    pix = page.get_pixmap(dpi=150)
+                    img_stream = io.BytesIO(pix.tobytes("png"))
+                    wdoc.add_picture(img_stream, width=Inches(6.0))
+                if idx < len(pdf_doc) - 1:
+                    wdoc.add_page_break()
+            pdf_doc.close()
+            wdoc.save(abs_out)
+            return
+        except Exception:
+            raise Exception("Erro ao converter PDF para Word: " + str(primary_err))
+
+def _fallback_xlsx_to_pdf(input_path, output_path):
+    import openpyxl
+    wb = openpyxl.load_workbook(input_path, data_only=True)
+    html_parts = [
+        '<html><head><style>'
+        'body { font-family: sans-serif; font-size: 8.5pt; color: #0f172a; }'
+        'h2 { color: #1e293b; font-size: 11pt; margin: 10pt 0 4pt 0; }'
+        'table { border-collapse: collapse; width: 100%; margin-bottom: 12pt; }'
+        'th { background-color: #334155; color: #ffffff; font-weight: bold; padding: 4px 5px; border: 1px solid #64748b; text-align: left; }'
+        'td { padding: 3px 5px; border: 1px solid #cbd5e1; }'
+        '</style></head><body>'
+    ]
+    overall_max_cols = 0
+    has_content = False
+
+    for sheet in wb.worksheets:
+        rows = list(sheet.iter_rows(values_only=True))
+        while rows and all(c is None or str(c).strip() == '' for c in rows[-1]):
+            rows.pop()
+        if not rows:
+            continue
+        max_col = max((max((idx for idx, val in enumerate(r) if val is not None and str(val).strip() != ''), default=-1) for r in rows), default=-1) + 1
+        if max_col <= 0:
+            continue
+        overall_max_cols = max(overall_max_cols, max_col)
+        has_content = True
+        html_parts.append(f'<h2>{html_escape.escape(sheet.title)}</h2><table>')
+        first_non_empty = True
+        for row in rows:
+            if all(c is None or str(c).strip() == '' for c in row):
+                continue
+            html_parts.append('<tr>')
+            tag = 'th' if first_non_empty else 'td'
+            first_non_empty = False
+            for c_idx in range(max_col):
+                val = row[c_idx] if c_idx < len(row) and row[c_idx] is not None else ''
+                val_str = html_escape.escape(str(val)).replace('\n', '<br/>')
+                html_parts.append(f'<{tag}>{val_str}</{tag}>')
+            html_parts.append('</tr>')
+        html_parts.append('</table>')
+
+    wb.close()
+    if not has_content:
+        html_parts.append('<p>(Planilha vazia)</p>')
+    html_parts.append('</body></html>')
+    _render_html_to_pdf(''.join(html_parts), output_path, landscape=(overall_max_cols > 6))
+
+def convert_xlsx_to_pdf(input_path, output_path):
+    abs_in = os.path.abspath(input_path)
+    abs_out = os.path.abspath(output_path)
+    com_error = None
+    temp_xlsx = None
+
+    try:
+        import pythoncom
+        import win32com.client
+        pythoncom.CoInitialize()
+        excel = None
+        wb = None
+        try:
+            excel = win32com.client.Dispatch("Excel.Application")
+            excel.Visible = False
+            excel.DisplayAlerts = False
+            wb = excel.Workbooks.Open(abs_in, ReadOnly=True)
+            try:
+                wb.ExportAsFixedFormat(0, abs_out)  # 0 = xlTypePDF
+            except Exception as exp_err:
+                # Se for arquivo .xls antigo e falhar por falta de impressora, converte para .xlsx temporário
+                if abs_in.lower().endswith('.xls'):
+                    temp_xlsx = os.path.join(UPLOAD_FOLDER, f"temp_xls_conv_{uuid.uuid4().hex[:8]}.xlsx")
+                    wb.SaveAs(os.path.abspath(temp_xlsx), FileFormat=51)  # 51 = xlOpenXMLWorkbook (.xlsx)
+                raise exp_err
+        finally:
+            if wb is not None:
+                try: wb.Close(False)
+                except Exception: pass
+            if excel is not None:
+                try: excel.Quit()
+                except Exception: pass
+            pythoncom.CoUninitialize()
+        if os.path.exists(abs_out) and os.path.getsize(abs_out) > 0:
+            return
+    except Exception as e:
+        com_error = e
+
+    # Fallback nativo Python (funciona mesmo sem impressora instalada no Windows ou sem Excel)
+    target_xlsx = temp_xlsx if (temp_xlsx and os.path.exists(temp_xlsx)) else abs_in
+    try:
+        if target_xlsx.lower().endswith('.xlsx'):
+            _fallback_xlsx_to_pdf(target_xlsx, abs_out)
+            if os.path.exists(abs_out) and os.path.getsize(abs_out) > 0:
+                return
+    except Exception as fallback_err:
+        raise Exception(f"Erro ao converter planilha para PDF: {fallback_err} (Erro COM: {com_error})")
+    finally:
+        if temp_xlsx and os.path.exists(temp_xlsx):
+            try: os.remove(temp_xlsx)
+            except Exception: pass
+
+    raise Exception(f"Erro ao converter planilha Excel para PDF: {com_error}")
+
+def convert_pdf_to_excel(input_path, output_path):
+    import openpyxl
+    try:
+        wb = openpyxl.Workbook()
+        default_sheet = wb.active
+        
+        doc = fitz.open(input_path)
+        if len(doc) == 0:
+            doc.close()
+            wb.save(output_path)
+            return
+
+        wb.remove(default_sheet)
+        for i, page in enumerate(doc):
+            ws = wb.create_sheet(title=f"Pagina {i+1}")
+            tables = page.find_tables()
+            found_any = False
+            if tables:
+                row_idx = 1
+                for table in tables:
+                    data = table.extract()
+                    if data:
+                        found_any = True
+                        for row in data:
+                            for col_idx, val in enumerate(row):
+                                ws.cell(row=row_idx, column=col_idx+1, value=val)
+                            row_idx += 1
+            if not found_any:
+                text = page.get_text("text")
+                for row_idx, line in enumerate(text.splitlines()):
+                    # Divide por múltiplos espaços ou tabulação para organizar colunas
+                    parts = [p.strip() for p in line.split('\t') if p.strip()] if '\t' in line else [p.strip() for p in line.split('  ') if p.strip()]
+                    if len(parts) > 1:
+                        for col_idx, val in enumerate(parts):
+                            ws.cell(row=row_idx+1, column=col_idx+1, value=val)
+                    else:
+                        ws.cell(row=row_idx+1, column=1, value=line)
+        doc.close()
+        wb.save(output_path)
+    except Exception as e:
+        raise Exception("Erro ao extrair PDF para Excel: " + str(e))
+
+def _resolve_output_filename(user_output_name, default_base_name, target_ext, default_placeholders):
+    """Retorna o nome do arquivo de saída quando apenas 1 arquivo está sendo convertido."""
+    raw = (user_output_name or '').strip()
+    if not raw:
+        return f"{default_base_name}{target_ext}"
+    if not raw.lower().endswith(target_ext):
+        raw += target_ext
+    # Se o usuário deixou o placeholder genérico padrão, usa o nome original do arquivo como base
+    if raw.lower() in [p.lower() for p in default_placeholders]:
+        return f"{default_base_name}{target_ext}"
+    return raw
+
+@app.route('/api/local-action', methods=['POST'])
+def local_action():
+    data = request.json or {}
+    action = data.get('action')
+    folder_path = data.get('folder_path', '').strip()
+    files_list = data.get('files', [])
+    
+    if not folder_path or not os.path.exists(folder_path):
+        return jsonify({'error': 'Pasta inválida ou não informada.'}), 400
+        
+    output_dir = os.path.join(folder_path, 'RCPDFTool_Output')
+    os.makedirs(output_dir, exist_ok=True)
+    
+    try:
+        if action == 'merge':
+            batch_merge = data.get('batch_merge', False)
+            if batch_merge:
+                base_file = data.get('base_file')
+                base_pos = data.get('base_pos', 'after')
+                
+                if not base_file:
+                    return jsonify({'error': 'Arquivo base não especificado.'}), 400
+                    
+                base_path = os.path.join(folder_path, base_file)
+                if not os.path.exists(base_path):
+                    return jsonify({'error': 'Arquivo base não encontrado.'}), 404
+                    
+                base_doc = fitz.open(base_path)
+                results_count = 0
+                
+                # Exclui o próprio arquivo base da lista de arquivos a mesclar
+                other_files = [f for f in files_list if f != base_file]
+                
+                for filename in other_files:
+                    file_path = os.path.join(folder_path, filename)
+                    if os.path.exists(file_path):
+                        out_doc = fitz.open()
+                        doc = fitz.open(file_path)
+                        
+                        if base_pos == 'before':
+                            out_doc.insert_pdf(base_doc)
+                            out_doc.insert_pdf(doc)
+                        else:  # 'after'
+                            out_doc.insert_pdf(doc)
+                            out_doc.insert_pdf(base_doc)
+                            
+                        dest_path = os.path.join(output_dir, filename)
+                        out_doc.save(dest_path, garbage=4, deflate=True)
+                        out_doc.close()
+                        doc.close()
+                        results_count += 1
+                        
+                base_doc.close()
+                return jsonify({'message': f'Mesclagem em lote concluída! {results_count} arquivos gerados.', 'output_file': output_dir})
+            
+            else:
+                output_name = data.get('output_name', 'mesclado.pdf').strip()
+                if not output_name.lower().endswith('.pdf'):
+                    output_name += '.pdf'
+                    
+                out_doc = fitz.open()
+                for filename in files_list:
+                    file_path = os.path.join(folder_path, filename)
+                    if os.path.exists(file_path):
+                        doc = fitz.open(file_path)
+                        out_doc.insert_pdf(doc)
+                        doc.close()
+                        
+                dest_path = os.path.join(output_dir, output_name)
+                out_doc.save(dest_path, garbage=4, deflate=True)
+                out_doc.close()
+                return jsonify({'message': 'Mesclagem concluída!', 'output_file': dest_path})
+            
+        elif action == 'compress':
+            level = data.get('level', 'recommended')
+            results = []
+            for filename in files_list:
+                file_path = os.path.join(folder_path, filename)
+                if os.path.exists(file_path):
+                    doc = fitz.open(file_path)
+                    compress_pdf_document(doc, level)
+                    
+                    dest_path = os.path.join(output_dir, f"compactado_{filename}")
+                    doc.save(dest_path, garbage=4, deflate=True, use_objstms=True)
+                    doc.close()
+                    
+                    orig_size = os.path.getsize(file_path)
+                    new_size = os.path.getsize(dest_path)
+                    reduction = (1 - new_size / orig_size) * 100 if orig_size > 0 else 0
+                    results.append({
+                        'name': filename,
+                        'orig_size': f"{orig_size / (1024*1024):.2f} MB" if orig_size >= 1024*1024 else f"{orig_size / 1024:.1f} KB",
+                        'new_size': f"{new_size / (1024*1024):.2f} MB" if new_size >= 1024*1024 else f"{new_size / 1024:.1f} KB",
+                        'reduction': f"{reduction:.1f}%"
+                    })
+            return jsonify({'message': 'Compactação concluída!', 'results': results, 'output_dir': output_dir})
+            
+        elif action == 'split':
+            filename = files_list[0] if files_list else ''
+            ranges_str = data.get('ranges', '').strip()
+            output_name = data.get('output_name', 'dividido.pdf').strip()
+            
+            if not filename or not ranges_str:
+                return jsonify({'error': 'Arquivo e intervalos de páginas são obrigatórios.'}), 400
+                
+            if not output_name.lower().endswith('.pdf'):
+                output_name += '.pdf'
+                
+            file_path = os.path.join(folder_path, filename)
+            if not os.path.exists(file_path):
+                return jsonify({'error': 'Arquivo original não encontrado.'}), 404
+                
+            doc = fitz.open(file_path)
+            total_pages = len(doc)
+            pages = parse_ranges(ranges_str, total_pages)
+            
+            if not pages:
+                doc.close()
+                return jsonify({'error': 'Nenhuma página válida especificada.'}), 400
+                
+            out_doc = fitz.open()
+            for p in pages:
+                out_doc.insert_pdf(doc, from_page=p, to_page=p)
+            dest_path = os.path.join(output_dir, output_name)
+            out_doc.save(dest_path, garbage=4, deflate=True)
+            out_doc.close()
+            doc.close()
+            
+            return jsonify({'message': 'Divisão concluída!', 'output_file': dest_path})
+            
+        elif action in ['jpg_to_pdf', 'pdf_to_jpg', 'docx_to_pdf', 'pdf_to_docx', 'xlsx_to_pdf', 'pdf_to_excel']:
+            if not files_list:
+                return jsonify({'error': 'Nenhum arquivo especificado.'}), 400
+            
+            generated_files = []
+            single_input = (len(files_list) == 1)
+            user_output_name = data.get('output_name', '').strip()
+            
+            for filename in files_list:
+                input_path = os.path.join(folder_path, filename)
+                base_name = os.path.splitext(filename)[0]
+                if not os.path.exists(input_path):
+                    continue
+                    
+                if action == 'jpg_to_pdf':
+                    merge_output = data.get('merge_output', True)
+                    if merge_output:
+                        out_fname = _resolve_output_filename(
+                            user_output_name,
+                            base_name if single_input else 'imagens_convertidas',
+                            '.pdf',
+                            ['imagem_convertida.pdf'] if single_input else []
+                        )
+                        dest_path = os.path.join(output_dir, out_fname)
+                        valid_paths = [os.path.join(folder_path, f) for f in files_list if os.path.exists(os.path.join(folder_path, f))]
+                        convert_images_to_single_pdf(valid_paths, dest_path)
+                        generated_files = [dest_path]
+                        break
+                    else:
+                        out_fname = _resolve_output_filename(user_output_name, base_name, '.pdf', ['imagem_convertida.pdf']) if single_input else f"{base_name}.pdf"
+                        dest_path = os.path.join(output_dir, out_fname)
+                        convert_jpg_to_pdf(input_path, dest_path)
+                        generated_files.append(dest_path)
+                elif action == 'pdf_to_jpg':
+                    imgs = convert_pdf_to_jpg(input_path, output_dir, base_name)
+                    generated_files.extend(imgs)
+                elif action == 'docx_to_pdf':
+                    out_fname = _resolve_output_filename(user_output_name, base_name, '.pdf', ['documento_convertido.pdf']) if single_input else f"{base_name}.pdf"
+                    dest_path = os.path.join(output_dir, out_fname)
+                    convert_docx_to_pdf(input_path, dest_path)
+                    generated_files.append(dest_path)
+                elif action == 'pdf_to_docx':
+                    out_fname = _resolve_output_filename(user_output_name, base_name, '.docx', ['documento_editavel.docx']) if single_input else f"{base_name}.docx"
+                    dest_path = os.path.join(output_dir, out_fname)
+                    convert_pdf_to_docx(input_path, dest_path)
+                    generated_files.append(dest_path)
+                elif action == 'xlsx_to_pdf':
+                    out_fname = _resolve_output_filename(user_output_name, base_name, '.pdf', ['planilha_convertida.pdf']) if single_input else f"{base_name}.pdf"
+                    dest_path = os.path.join(output_dir, out_fname)
+                    convert_xlsx_to_pdf(input_path, dest_path)
+                    generated_files.append(dest_path)
+                elif action == 'pdf_to_excel':
+                    out_fname = _resolve_output_filename(user_output_name, base_name, '.xlsx', ['tabelas_extraidas.xlsx']) if single_input else f"{base_name}.xlsx"
+                    dest_path = os.path.join(output_dir, out_fname)
+                    convert_pdf_to_excel(input_path, dest_path)
+                    generated_files.append(dest_path)
+                    
+            if len(generated_files) == 1:
+                return jsonify({'message': 'Arquivo convertido com sucesso!', 'output_file': generated_files[0]})
+            elif len(generated_files) > 1:
+                return jsonify({'message': f'{len(generated_files)} arquivos gerados com sucesso!', 'output_file': output_dir})
+            else:
+                return jsonify({'error': 'Nenhum arquivo pôde ser convertido.'}), 400
+
+        else:
+            return jsonify({'error': 'Ação inválida.'}), 400
+            
+    except Exception as e:
+        return jsonify({'error': f"Erro ao processar: {str(e)}"}), 500
+
+@app.route('/api/upload-action', methods=['POST'])
+def upload_action():
+    action = request.form.get('action')
+    if not action:
+        return jsonify({'error': 'Ação não especificada.'}), 400
+        
+    try:
+        if action == 'merge':
+            batch_merge = request.form.get('batch_merge') == 'true'
+            temp_filenames = [n.strip() for n in request.form.getlist('temp_filenames') if n.strip()]
+            
+            if len(temp_filenames) == 1 and ',' in temp_filenames[0]:
+                temp_filenames = [n.strip() for n in temp_filenames[0].split(',') if n.strip()]
+            
+            if temp_filenames:
+                temp_paths = [os.path.join(UPLOAD_FOLDER, name) for name in temp_filenames]
+                original_filenames = [n.strip() for n in request.form.getlist('original_filenames') if n.strip()]
+                if len(original_filenames) == 1 and ',' in original_filenames[0] and len(temp_filenames) > 1:
+                    original_filenames = [n.strip() for n in original_filenames[0].split(',')]
+            else:
+                files = request.files.getlist('files')
+                if not files or len(files) == 0:
+                    return jsonify({'error': 'Nenhum arquivo enviado.'}), 400
+                    
+                temp_paths = []
+                original_filenames = []
+                for file in files:
+                    if file.filename:
+                        temp_path_item = os.path.join(UPLOAD_FOLDER, file.filename)
+                        file.save(temp_path_item)
+                        temp_paths.append(temp_path_item)
+                        original_filenames.append(file.filename)
+            
+            if batch_merge:
+                base_file_temp = request.form.get('base_file_temp', '').strip()
+                base_file = request.form.get('base_file', '').strip()
+                base_pos = request.form.get('base_pos', 'after')
+                
+                if base_file_temp:
+                    base_path = os.path.join(UPLOAD_FOLDER, base_file_temp)
+                else:
+                    base_path = os.path.join(UPLOAD_FOLDER, base_file)
+                    
+                if not os.path.exists(base_path):
+                    return jsonify({'error': 'Arquivo base não encontrado.'}), 404
+                    
+                base_doc = fitz.open(base_path)
+                
+                batch_dir = os.path.join(UPLOAD_FOLDER, f'batch_output_{uuid.uuid4().hex[:6]}')
+                os.makedirs(batch_dir, exist_ok=True)
+                
+                file_mappings = list(zip(temp_paths, original_filenames))
+                exclude_path = base_path
+                other_mappings = [m for m in file_mappings if m[0] != exclude_path]
+                
+                generated_batch_files = []
+                for file_path, orig_filename in other_mappings:
+                    if os.path.exists(file_path):
+                        out_doc = fitz.open()
+                        doc = fitz.open(file_path)
+                        
+                        if base_pos == 'before':
+                            out_doc.insert_pdf(base_doc)
+                            out_doc.insert_pdf(doc)
+                        else:  # 'after'
+                            out_doc.insert_pdf(doc)
+                            out_doc.insert_pdf(base_doc)
+                            
+                        dest_path = os.path.join(batch_dir, orig_filename)
+                        out_doc.save(dest_path, garbage=4, deflate=True)
+                        out_doc.close()
+                        doc.close()
+                        generated_batch_files.append(dest_path)
+                
+                base_doc.close()
+                
+                for p in temp_paths:
+                    try: os.remove(p)
+                    except Exception: pass
+                
+                if len(generated_batch_files) == 1:
+                    single_file = generated_batch_files[0]
+                    dl_name = os.path.basename(single_file)
+                    final_single = os.path.join(UPLOAD_FOLDER, dl_name)
+                    if os.path.exists(final_single):
+                        try: os.remove(final_single)
+                        except Exception: pass
+                    os.replace(single_file, final_single)
+                    try: os.rmdir(batch_dir)
+                    except Exception: pass
+                    return send_download(final_single, dl_name)
+
+                output_zip_path = os.path.join(UPLOAD_FOLDER, 'mesclados.zip')
+                create_zip_from_files(generated_batch_files, output_zip_path)
+                for gf in generated_batch_files:
+                    try: os.remove(gf)
+                    except Exception: pass
+                try: os.rmdir(batch_dir)
+                except Exception: pass
+                    
+                return send_download(output_zip_path, 'mesclados.zip')
+                
+            else:
+                output_name = request.form.get('output_name', 'mesclado.pdf').strip()
+                if not output_name.lower().endswith('.pdf'):
+                    output_name += '.pdf'
+                    
+                out_doc = fitz.open()
+                for p in temp_paths:
+                    if os.path.exists(p):
+                        doc = fitz.open(p)
+                        out_doc.insert_pdf(doc)
+                        doc.close()
+                
+                output_path = os.path.join(UPLOAD_FOLDER, output_name)
+                out_doc.save(output_path, garbage=4, deflate=True)
+                out_doc.close()
+                
+                for p in temp_paths:
+                    try: os.remove(p)
+                    except Exception: pass
+                        
+                return send_download(output_path, output_name)
+            
+        else:
+            # Batch and Single-file actions helper
+            temp_filenames_list = [n.strip() for n in request.form.getlist('temp_filenames') if n.strip()]
+            original_filenames_list = [n.strip() for n in request.form.getlist('original_filenames') if n.strip()]
+            
+            temp_paths = []
+            original_filenames = []
+            
+            if temp_filenames_list:
+                if len(temp_filenames_list) == 1 and ',' in temp_filenames_list[0]:
+                    temp_names = [n.strip() for n in temp_filenames_list[0].split(',') if n.strip()]
+                else:
+                    temp_names = temp_filenames_list
+
+                if len(original_filenames_list) == 1 and ',' in original_filenames_list[0] and len(temp_names) > 1:
+                    original_filenames = [n.strip() for n in original_filenames_list[0].split(',')]
+                else:
+                    original_filenames = original_filenames_list
+
+                for name in temp_names:
+                    temp_paths.append(os.path.join(UPLOAD_FOLDER, name))
+            else:
+                temp_filename = request.form.get('temp_filename', '').strip()
+                if temp_filename:
+                    temp_paths.append(os.path.join(UPLOAD_FOLDER, temp_filename))
+                    original_filenames.append(request.form.get('original_filename', '').strip())
+                else:
+                    file = request.files.get('file')
+                    if not file or not file.filename:
+                        return jsonify({'error': 'Nenhum arquivo enviado.'}), 400
+                    temp_path = os.path.join(UPLOAD_FOLDER, file.filename)
+                    file.save(temp_path)
+                    temp_paths.append(temp_path)
+                    original_filenames.append(file.filename)
+                    
+            if not temp_paths or not os.path.isfile(temp_paths[0]):
+                return jsonify({'error': 'Arquivo original não encontrado. Envie o arquivo novamente.'}), 404
+                
+            if action in ['jpg_to_pdf', 'pdf_to_jpg', 'docx_to_pdf', 'pdf_to_docx', 'xlsx_to_pdf', 'pdf_to_excel']:
+                generated_files = []
+                single_input = (len(temp_paths) == 1)
+                user_output_name = request.form.get('output_name', '').strip()
+                work_dir = os.path.join(UPLOAD_FOLDER, f"conv_{uuid.uuid4().hex[:8]}")
+                os.makedirs(work_dir, exist_ok=True)
+                
+                for i, temp_path in enumerate(temp_paths):
+                    if not os.path.isfile(temp_path):
+                        continue
+                    orig_name = original_filenames[i] if i < len(original_filenames) else f"arquivo_{i+1}"
+                    base_name = os.path.splitext(orig_name)[0]
+                    
+                    if action == 'jpg_to_pdf':
+                        merge_output = request.form.get('merge_output', 'true') == 'true'
+                        if merge_output:
+                            out_fname = _resolve_output_filename(
+                                user_output_name,
+                                base_name if single_input else 'imagens_convertidas',
+                                '.pdf',
+                                ['imagem_convertida.pdf'] if single_input else []
+                            )
+                            dest_path = os.path.join(work_dir, out_fname)
+                            valid_paths = [p for p in temp_paths if os.path.isfile(p)]
+                            convert_images_to_single_pdf(valid_paths, dest_path)
+                            generated_files = [dest_path]
+                            break
+                        else:
+                            out_fname = _resolve_output_filename(user_output_name, base_name, '.pdf', ['imagem_convertida.pdf']) if single_input else f"{base_name}.pdf"
+                            dest_path = os.path.join(work_dir, out_fname)
+                            convert_jpg_to_pdf(temp_path, dest_path)
+                            generated_files.append(dest_path)
+                    elif action == 'pdf_to_jpg':
+                        imgs = convert_pdf_to_jpg(temp_path, work_dir, base_name)
+                        generated_files.extend(imgs)
+                    elif action == 'docx_to_pdf':
+                        out_fname = _resolve_output_filename(user_output_name, base_name, '.pdf', ['documento_convertido.pdf']) if single_input else f"{base_name}.pdf"
+                        dest_path = os.path.join(work_dir, out_fname)
+                        convert_docx_to_pdf(temp_path, dest_path)
+                        generated_files.append(dest_path)
+                    elif action == 'pdf_to_docx':
+                        out_fname = _resolve_output_filename(user_output_name, base_name, '.docx', ['documento_editavel.docx']) if single_input else f"{base_name}.docx"
+                        dest_path = os.path.join(work_dir, out_fname)
+                        convert_pdf_to_docx(temp_path, dest_path)
+                        generated_files.append(dest_path)
+                    elif action == 'xlsx_to_pdf':
+                        out_fname = _resolve_output_filename(user_output_name, base_name, '.pdf', ['planilha_convertida.pdf']) if single_input else f"{base_name}.pdf"
+                        dest_path = os.path.join(work_dir, out_fname)
+                        convert_xlsx_to_pdf(temp_path, dest_path)
+                        generated_files.append(dest_path)
+                    elif action == 'pdf_to_excel':
+                        out_fname = _resolve_output_filename(user_output_name, base_name, '.xlsx', ['tabelas_extraidas.xlsx']) if single_input else f"{base_name}.xlsx"
+                        dest_path = os.path.join(work_dir, out_fname)
+                        convert_pdf_to_excel(temp_path, dest_path)
+                        generated_files.append(dest_path)
+                
+                # Cleanup temp_paths
+                for tp in temp_paths:
+                    try: os.remove(tp)
+                    except Exception: pass
+                    
+                if len(generated_files) == 1:
+                    single_file = generated_files[0]
+                    dl_name = os.path.basename(single_file)
+                    final_path = os.path.join(UPLOAD_FOLDER, dl_name)
+                    if os.path.exists(final_path):
+                        try: os.remove(final_path)
+                        except Exception: pass
+                    os.replace(single_file, final_path)
+                    try: os.rmdir(work_dir)
+                    except Exception: pass
+                    return send_download(final_path, dl_name)
+                elif len(generated_files) > 1:
+                    first_base = os.path.splitext(original_filenames[0])[0] if original_filenames else "arquivos"
+                    if action == 'pdf_to_jpg' and len(temp_paths) == 1:
+                        zip_dl_name = f"{first_base}_imagens.zip"
+                    else:
+                        zip_dl_name = "arquivos_convertidos.zip"
+                    output_zip_path = os.path.join(UPLOAD_FOLDER, zip_dl_name)
+                    create_zip_from_files(generated_files, output_zip_path)
+                    
+                    for gf in generated_files:
+                        try: os.remove(gf)
+                        except Exception: pass
+                    try: os.rmdir(work_dir)
+                    except Exception: pass
+                        
+                    return send_download(output_zip_path, zip_dl_name)
+                else:
+                    try: os.rmdir(work_dir)
+                    except Exception: pass
+                    return jsonify({'error': 'Nenhum arquivo convertido.'}), 400
+                    
+            elif action == 'compress':
+                level = request.form.get('level', 'recommended')
+                compressed_files = []
+                for i, temp_path in enumerate(temp_paths):
+                    if not os.path.isfile(temp_path):
+                        continue
+                    orig_name = original_filenames[i] if i < len(original_filenames) else f"arquivo_{i+1}.pdf"
+                    doc = fitz.open(temp_path)
+                    compress_pdf_document(doc, level)
+                    
+                    out_name = f"compactado_{orig_name}"
+                    output_path = os.path.join(UPLOAD_FOLDER, out_name)
+                    doc.save(output_path, garbage=4, deflate=True, use_objstms=True)
+                    doc.close()
+                    compressed_files.append(output_path)
+                    try: os.remove(temp_path)
+                    except Exception: pass
+
+                if len(compressed_files) == 1:
+                    return send_download(compressed_files[0], os.path.basename(compressed_files[0]))
+                elif len(compressed_files) > 1:
+                    zip_path = os.path.join(UPLOAD_FOLDER, "compactados.zip")
+                    create_zip_from_files(compressed_files, zip_path)
+                    for cf in compressed_files:
+                        try: os.remove(cf)
+                        except Exception: pass
+                    return send_download(zip_path, "compactados.zip")
+                else:
+                    return jsonify({'error': 'Nenhum arquivo compactado.'}), 400
+                
+            elif action == 'split':
+                temp_path = temp_paths[0]
+                orig_name = original_filenames[0]
+                ranges_str = request.form.get('ranges', '').strip()
+                if not ranges_str:
+                    return jsonify({'error': 'Intervalo de páginas é obrigatório.'}), 400
+                    
+                doc = fitz.open(temp_path)
+                total_pages = len(doc)
+                pages = parse_ranges(ranges_str, total_pages)
+                
+                if not pages:
+                    doc.close()
+                    try: os.remove(temp_path)
+                    except Exception: pass
+                    return jsonify({'error': 'Intervalo de páginas inválido.'}), 400
+                    
+                out_doc = fitz.open()
+                for p in pages:
+                    out_doc.insert_pdf(doc, from_page=p, to_page=p)
+                out_name = f"dividido_{orig_name}"
+                output_path = os.path.join(UPLOAD_FOLDER, out_name)
+                out_doc.save(output_path, garbage=4, deflate=True)
+                out_doc.close()
+                doc.close()
+                
+                try: os.remove(temp_path)
+                except Exception: pass
+                    
+                return send_download(output_path, out_name)
+                
+            else:
+                return jsonify({'error': 'Ação inválida.'}), 400
+
+    except Exception as e:
+        return jsonify({'error': f"Erro ao processar arquivo: {str(e)}"}), 500
+
+@app.route('/api/estimate-compress', methods=['POST'])
+def estimate_compress():
+    data = request.json or {}
+    mode = data.get('mode', 'local')
+    paths = []
+
+    if mode == 'upload':
+        temp_filenames = data.get('temp_filenames', [])
+        for tf in temp_filenames:
+            safe_name = os.path.basename(str(tf or '').strip())
+            if not safe_name:
+                continue
+            full_path = os.path.join(UPLOAD_FOLDER, safe_name)
+            if os.path.isfile(full_path) and safe_name.lower().endswith('.pdf'):
+                paths.append(full_path)
+    else:
+        folder_path = data.get('folder_path', '').strip()
+        files = data.get('files', [])
+        if folder_path and os.path.isdir(folder_path):
+            for fname in files:
+                safe_name = os.path.basename(str(fname or '').strip())
+                if not safe_name:
+                    continue
+                full_path = os.path.join(folder_path, safe_name)
+                if os.path.isfile(full_path) and safe_name.lower().endswith('.pdf'):
+                    paths.append(full_path)
+
+    if not paths:
+        return jsonify({'error': 'Nenhum arquivo PDF encontrado para estimar.'}), 400
+
+    def fmt_size(num_bytes):
+        if num_bytes >= 1024 * 1024:
+            return f"{num_bytes / (1024 * 1024):.2f} MB"
+        if num_bytes >= 1024:
+            return f"{num_bytes / 1024:.1f} KB"
+        return f"{int(num_bytes)} B"
+
+    try:
+        orig_total = sum(os.path.getsize(p) for p in paths)
+
+        MAX_EXACT_FILES = 6
+        MAX_EXACT_BYTES = 40 * 1024 * 1024  # 40 MB
+        is_sample = len(paths) > MAX_EXACT_FILES or orig_total > MAX_EXACT_BYTES
+
+        if is_sample:
+            idxs = sorted(set([0, len(paths) // 2, len(paths) - 1]))
+            target_paths = [paths[i] for i in idxs]
+            sample_orig = sum(os.path.getsize(p) for p in target_paths)
+        else:
+            target_paths = paths
+            sample_orig = orig_total
+
+        levels_out = {}
+        for level in ('extreme', 'recommended', 'low'):
+            compressed_sum = 0
+            for p in target_paths:
+                doc = fitz.open(p)
+                try:
+                    compress_pdf_document(doc, level)
+                    raw_bytes = doc.tobytes(garbage=4, deflate=True, use_objstms=True)
+                    compressed_sum += len(raw_bytes)
+                finally:
+                    doc.close()
+
+            if is_sample and sample_orig > 0:
+                est_bytes = int(round(orig_total * (compressed_sum / sample_orig)))
+            else:
+                est_bytes = compressed_sum
+
+            reduction = ((1 - est_bytes / orig_total) * 100) if orig_total > 0 else 0.0
+            levels_out[level] = {
+                'bytes': est_bytes,
+                'size': fmt_size(est_bytes),
+                'reduction': round(reduction, 1)
+            }
+
+        return jsonify({
+            'orig_bytes': orig_total,
+            'orig_size': fmt_size(orig_total),
+            'file_count': len(paths),
+            'is_sample': is_sample,
+            'levels': levels_out
+        })
+    except Exception as e:
+        return jsonify({'error': f"Erro ao calcular tamanho: {str(e)}"}), 500
+
+@app.route('/api/pdf-pages', methods=['POST'])
+def pdf_pages():
+    data = request.json or {}
+    folder_path = data.get('folder_path', '').strip()
+    filename = data.get('filename', '').strip()
+    temp_filename = data.get('temp_filename', '').strip()
+    
+    file_path = None
+    if temp_filename:
+        file_path = os.path.join(UPLOAD_FOLDER, temp_filename)
+    elif folder_path and filename:
+        file_path = os.path.join(folder_path, filename)
+        
+    if not file_path or not os.path.exists(file_path):
+        return jsonify({'error': 'Arquivo não encontrado.'}), 404
+        
+    try:
+        doc = fitz.open(file_path)
+        total_pages = len(doc)
+        doc.close()
+        return jsonify({'pages': total_pages})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/api/pdf-thumbnail')
+def pdf_thumbnail():
+    folder_path = request.args.get('folder_path', '').strip()
+    filename = request.args.get('filename', '').strip()
+    temp_filename = request.args.get('temp_filename', '').strip()
+    try:
+        page_idx = int(request.args.get('page', 0))
+    except ValueError:
+        return 'Página inválida', 400
+        
+    file_path = None
+    if temp_filename:
+        file_path = os.path.join(UPLOAD_FOLDER, temp_filename)
+    elif folder_path and filename:
+        file_path = os.path.join(folder_path, filename)
+        
+    if not file_path or not os.path.exists(file_path):
+        return 'Arquivo não encontrado', 404
+        
+    try:
+        doc = fitz.open(file_path)
+        if page_idx < 0 or page_idx >= len(doc):
+            doc.close()
+            return 'Índice de página fora do limite', 400
+            
+        page = doc[page_idx]
+        pix = page.get_pixmap(dpi=60)
+        img_bytes = pix.tobytes("png")
+        doc.close()
+        
+        import io
+        return send_file(io.BytesIO(img_bytes), mimetype='image/png')
+    except Exception as e:
+        return f"Erro: {str(e)}", 500
+
+@app.route('/api/upload-temp', methods=['POST'])
+def upload_temp():
+    cleanup_temp_folder(max_age_seconds=7200)
+    file = request.files.get('file')
+    if not file or not file.filename:
+        return jsonify({'error': 'Nenhum arquivo enviado.'}), 400
+        
+    try:
+        ext = os.path.splitext(file.filename)[1].lower()
+        temp_name = f"temp_{int(time.time() * 1000)}_{uuid.uuid4().hex[:8]}{ext}"
+        temp_path = os.path.join(UPLOAD_FOLDER, temp_name)
+        file.save(temp_path)
+        
+        total_pages = '-'
+        if ext == '.pdf':
+            try:
+                doc = fitz.open(temp_path)
+                total_pages = len(doc)
+                doc.close()
+            except Exception:
+                total_pages = '-'
+        elif ext in ['.jpg', '.jpeg', '.png']:
+            total_pages = 1
+        
+        return jsonify({
+            'temp_filename': temp_name,
+            'original_filename': file.filename,
+            'pages': total_pages
+        })
+    except Exception as e:
+        return jsonify({'error': f"Erro no processamento do arquivo: {str(e)}"}), 500
+
+@app.route('/api/cleanup-temp', methods=['POST'])
+def api_cleanup_temp():
+    data = request.json or {}
+    temp_filenames = data.get('temp_filenames', [])
+    if temp_filenames:
+        for name in temp_filenames:
+            if name:
+                p = os.path.join(UPLOAD_FOLDER, os.path.basename(name))
+                if os.path.isfile(p):
+                    try: os.remove(p)
+                    except Exception: pass
+    else:
+        cleanup_temp_folder(max_age_seconds=1800)
+    return jsonify({'status': 'ok'})
+
+@app.route('/api/browse-folder', methods=['POST'])
+def browse_folder():
+    data = request.json or {}
+    initial_dir = data.get('initial_dir', '').strip()
+    if not initial_dir or not os.path.isdir(initial_dir):
+        initial_dir = os.path.expanduser('~')
+
+    selected_path = ''
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes('-topmost', True)
+        selected_path = filedialog.askdirectory(initialdir=initial_dir, title='Selecione a pasta com os arquivos - RCPDFTool')
+        root.destroy()
+    except Exception:
+        try:
+            import pythoncom
+            import win32com.client
+            pythoncom.CoInitialize()
+            try:
+                shell = win32com.client.Dispatch("Shell.Application")
+                folder = shell.BrowseForFolder(0, "Selecione a pasta com os arquivos - RCPDFTool", 0, initial_dir)
+                if folder:
+                    selected_path = folder.Self.Path
+            finally:
+                pythoncom.CoUninitialize()
+        except Exception as e:
+            return jsonify({'error': f'Não foi possível abrir o seletor de pastas: {str(e)}'}), 500
+
+    if selected_path:
+        selected_path = os.path.normpath(selected_path)
+    return jsonify({'folder_path': selected_path})
+
+@app.route('/api/open-folder', methods=['POST'])
+def open_folder():
+    data = request.json or {}
+    target_path = data.get('path', '').strip()
+    if not target_path:
+        return jsonify({'error': 'Caminho não informado.'}), 400
+    target_path = os.path.normpath(target_path)
+    if not os.path.exists(target_path):
+        return jsonify({'error': 'O caminho especificado não existe.'}), 404
+    try:
+        if os.path.isfile(target_path):
+            subprocess.Popen(['explorer', '/select,', target_path])
+        else:
+            os.startfile(target_path)
+        return jsonify({'status': 'ok'})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/api/rotate-page', methods=['POST'])
+def rotate_page():
+    data = request.json or {}
+    folder_path = data.get('folder_path', '').strip()
+    filename = data.get('filename', '').strip()
+    temp_filename = data.get('temp_filename', '').strip()
+    page_idx = int(data.get('page', 0))
+    rotation_delta = int(data.get('rotation', 0)) % 360
+
+    if rotation_delta == 0:
+        return jsonify({'message': 'Nenhuma rotação para aplicar.'})
+
+    file_path = None
+    if temp_filename:
+        file_path = os.path.join(UPLOAD_FOLDER, os.path.basename(temp_filename))
+    elif folder_path and filename:
+        file_path = os.path.join(folder_path, filename)
+
+    if not file_path or not os.path.isfile(file_path):
+        return jsonify({'error': 'Arquivo não encontrado.'}), 404
+
+    ext = os.path.splitext(file_path)[1].lower()
+    try:
+        if ext == '.pdf':
+            doc = fitz.open(file_path)
+            if page_idx < 0 or page_idx >= len(doc):
+                doc.close()
+                return jsonify({'error': 'Página inválida.'}), 400
+            page = doc[page_idx]
+            new_rot = (page.rotation + rotation_delta) % 360
+            page.set_rotation(new_rot)
+            tmp_save = file_path + f".rot_{uuid.uuid4().hex[:6]}.tmp"
+            doc.save(tmp_save, garbage=2, deflate=True)
+            doc.close()
+            os.replace(tmp_save, file_path)
+        elif ext in ['.jpg', '.jpeg', '.png']:
+            from PIL import Image, ImageOps
+            with Image.open(file_path) as im:
+                im = ImageOps.exif_transpose(im)
+                # PIL rotate é anti-horário; rotation_delta do CSS é horário
+                rotated = im.rotate(-rotation_delta, expand=True)
+                rotated.save(file_path)
+        else:
+            return jsonify({'error': 'Formato não suporta rotação direta.'}), 400
+
+        return jsonify({'message': 'Rotação salva no arquivo com sucesso!'})
+    except Exception as e:
+        return jsonify({'error': f'Erro ao salvar rotação: {str(e)}'}), 500
+
+@app.route('/api/local-image')
+def local_image():
+    folder_path = request.args.get('folder_path', '').strip()
+    filename = request.args.get('filename', '').strip()
+    if not folder_path or not filename:
+        return 'Caminho inválido', 400
+    file_path = os.path.join(folder_path, filename)
+    if not os.path.exists(file_path):
+        return 'Arquivo não encontrado', 404
+    ext = os.path.splitext(filename)[1].lower()
+    if ext not in ['.jpg', '.jpeg', '.png']:
+        return 'Tipo de arquivo não permitido', 403
+    return send_file(file_path)
+
+def open_browser():
+    time.sleep(1.5)
+    webbrowser.open('http://127.0.0.1:5000')
+
+# ───── SYSTEM TRAY ─────
+def _exe_path():
+    """Retorna o caminho do executável em execução (funciona tanto no PyInstaller quanto em modo de desenvolvimento)."""
+    return sys.executable if getattr(sys, 'frozen', False) else os.path.abspath(__file__)
+
+REG_KEY  = r'Software\Microsoft\Windows\CurrentVersion\Run'
+REG_NAME = 'RCPDFTool'
+
+def is_startup_enabled():
+    try:
+        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, REG_KEY, 0, winreg.KEY_READ)
+        winreg.QueryValueEx(key, REG_NAME)
+        winreg.CloseKey(key)
+        return True
+    except OSError:
+        return False
+
+def set_startup(enabled: bool):
+    key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, REG_KEY, 0, winreg.KEY_ALL_ACCESS)
+    if enabled:
+        winreg.SetValueEx(key, REG_NAME, 0, winreg.REG_SZ, f'"{_exe_path()}"')
+    else:
+        try:
+            winreg.DeleteValue(key, REG_NAME)
+        except FileNotFoundError:
+            pass
+    winreg.CloseKey(key)
+
+def build_tray_icon():
+    from PIL import Image
+    # Tenta carregar o ícone customizado da pasta static
+    current_dir = os.path.dirname(os.path.abspath(__file__))
+    static_icon_path = os.path.join(current_dir, 'static', 'icon.png')
+    
+    # Se rodando compilado com PyInstaller
+    if getattr(sys, 'frozen', False):
+        static_icon_path = os.path.join(sys._MEIPASS, 'static', 'icon.png')
+
+    if os.path.exists(static_icon_path):
+        try:
+            return Image.open(static_icon_path)
+        except Exception:
+            pass
+            
+    # Desenho alternativo caso não encontre a imagem
+    from PIL import ImageDraw
+    size = 64
+    img = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.ellipse([0, 0, size - 1, size - 1], fill=(22, 101, 216))
+    d.text((18, 14), 'RC', fill='white')
+    return img
+
+def _is_port_in_use(port=5000):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.4)
+        return s.connect_ex(('127.0.0.1', port)) == 0
+
+def run_flask():
+    app.run(host='0.0.0.0', port=5000, debug=False, use_reloader=False)
+
+if __name__ == '__main__':
+    # Evita múltiplas instâncias abertas: se já estiver rodando na porta 5000, apenas abre o navegador e encerra
+    if _is_port_in_use(5000):
+        webbrowser.open('http://127.0.0.1:5000')
+        sys.exit(0)
+
+    try:
+        import pystray
+
+        # Flask in background thread
+        flask_thread = threading.Thread(target=run_flask, daemon=True)
+        flask_thread.start()
+
+        # Open browser automatically
+        threading.Thread(target=open_browser, daemon=True).start()
+
+        # Tray icon
+        icon_image = build_tray_icon()
+
+        def on_open(icon, item):
+            webbrowser.open('http://127.0.0.1:5000')
+
+        def on_toggle_startup(icon, item):
+            set_startup(not is_startup_enabled())
+
+        def on_quit(icon, item):
+            icon.stop()
+            os._exit(0)
+
+        menu = pystray.Menu(
+            pystray.MenuItem('Abrir RCPDFTool', on_open, default=True),
+            pystray.MenuItem(
+                'Iniciar com o Windows',
+                on_toggle_startup,
+                checked=lambda item: is_startup_enabled()
+            ),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem('Sair', on_quit),
+        )
+
+        tray = pystray.Icon(REG_NAME, icon_image, 'RCPDFTool', menu)
+        tray.run()   # blocks until quit
+
+    except ImportError:
+        # Alternativa caso pystray não esteja disponível (modo de desenvolvimento)
+        threading.Thread(target=open_browser, daemon=True).start()
+        app.run(host='0.0.0.0', port=5000, debug=False)

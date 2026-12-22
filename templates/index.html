@@ -871,45 +871,11 @@
         </footer>
     </div>
 
-    <script src="/static/main.js?v=12"></script>
-    <script>
-        const CHANGELOG_VERSION = '2026-12-16-v2';
-        (function initChangelogDot() {
-            const dot = document.getElementById('changelog-dot');
-            if (dot && localStorage.getItem('rcpdftool_changelog_seen') === CHANGELOG_VERSION) {
-                dot.classList.add('seen');
-            }
-        })();
-
-        function toggleHelp() {
-            const modal = document.getElementById('help-modal');
-            modal.classList.toggle('active');
-        }
-        function closeHelpOnBackdrop(e) {
-            if (e.target === document.getElementById('help-modal')) toggleHelp();
-        }
-        function toggleChangelog() {
-            const modal = document.getElementById('changelog-modal');
-            const isOpening = !modal.classList.contains('active');
-            modal.classList.toggle('active');
-            if (isOpening) {
-                localStorage.setItem('rcpdftool_changelog_seen', CHANGELOG_VERSION);
-                const dot = document.getElementById('changelog-dot');
-                if (dot) dot.classList.add('seen');
-            }
-        }
-        function closeChangelogOnBackdrop(e) {
-            if (e.target === document.getElementById('changelog-modal')) toggleChangelog();
-        }
-        document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape') {
-                const helpModal = document.getElementById('help-modal');
-                if (helpModal && helpModal.classList.contains('active')) toggleHelp();
-                const changelogModal = document.getElementById('changelog-modal');
-                if (changelogModal && changelogModal.classList.contains('active')) toggleChangelog();
-            }
-        });
-    </script>
+    <script src="/static/js/api.js?v=13"></script>
+    <script src="/static/js/state.js?v=13"></script>
+    <script src="/static/js/local.js?v=13"></script>
+    <script src="/static/js/upload.js?v=13"></script>
+    <script src="/static/js/preview.js?v=13"></script>
     
     <!-- Zoom Modal Overlay -->
     <div id="zoom-modal" class="zoom-modal-overlay" onclick="closeZoomModal()">

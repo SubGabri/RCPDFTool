@@ -81,7 +81,7 @@ RCPDFTool/
 ### 2. Pelo código-fonte (desenvolvimento)
 ```powershell
 # 1. Clone o repositório e acesse a pasta
-git clone https://github.com/<seu-usuario>/RCPDFTool.git
+git clone https://github.com/SubGabri/RCPDFTool.git
 cd RCPDFTool
 
 # 2. Crie e ative um ambiente virtual (opcional, recomendado)

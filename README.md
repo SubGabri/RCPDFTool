@@ -6,6 +6,7 @@
 ![PyMuPDF](https://img.shields.io/badge/PyMuPDF-fitz-10B981?style=flat-square)
 ![Tests](https://img.shields.io/badge/pytest-19%20passed-22C55E?style=flat-square&logo=pytest&logoColor=white)
 ![Platform](https://img.shields.io/badge/Platform-Windows-0078D6?style=flat-square&logo=windows&logoColor=white)
+[![Release](https://img.shields.io/github/v/release/SubGabri/RCPDFTool?style=flat-square&color=6366F1&label=Download)](https://github.com/SubGabri/RCPDFTool/releases/latest)
 
 > **Desenvolvido por Gabriel Messias**
 
@@ -90,8 +91,8 @@ RCPDFTool/
 ## 🚀 Como Executar
 
 ### 1. Pelo executável portátil (`RCPDFTool.exe`)
-1. Execute `dist/RCPDFTool.exe`.
-2. O servidor local inicia em segundo plano, abre o navegador automaticamente em `http://127.0.0.1:5000` e fica acessível pelo ícone na **Bandeja do Sistema**.
+1. Baixe a versão mais recente em **[GitHub Releases](https://github.com/SubGabri/RCPDFTool/releases/latest)** (ou execute `dist/RCPDFTool.exe` após compilar localmente).
+2. Execute o `RCPDFTool.exe` com um duplo clique — o servidor local inicia em segundo plano, abre o navegador automaticamente em `http://127.0.0.1:5000` e fica acessível pelo ícone na **Bandeja do Sistema**.
 
 ### 2. Pelo código-fonte (desenvolvimento)
 ```powershell

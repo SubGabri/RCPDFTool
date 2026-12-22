@@ -138,10 +138,9 @@ def local_action():
                     if os.path.isfile(att_path) and att_path.lower().endswith('.pdf'):
                         fixed_attachments.append((att_path, os.path.basename(att_path)))
 
-            target_dir = os.path.join(output_dir, ORGANIZER_MODELS[model]['output_subdir'])
             report = organize_pdfs(
                 file_items=file_items,
-                output_dir=target_dir,
+                output_dir=output_dir,
                 model=model,
                 operation_mode=operation_mode,
                 fixed_attachments=fixed_attachments,
@@ -156,7 +155,7 @@ def local_action():
 
             return jsonify({
                 'message': f"Processamento por {report['model_label']} concluído! {generated_count} arquivo(s) gerado(s).",
-                'output_file': target_dir,
+                'output_file': output_dir,
                 'report': {
                     'model': report['model'],
                     'model_label': report['model_label'],
@@ -167,7 +166,7 @@ def local_action():
                     'errors': report['errors'],
                     'cross_linked_count': report['cross_linked_count'],
                     'attachments_used': report['attachments_used'],
-                    'output_dir': target_dir,
+                    'output_dir': output_dir,
                 },
             })
 

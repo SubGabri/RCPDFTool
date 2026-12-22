@@ -92,13 +92,6 @@ function switchTool(tool) {
     });
     document.getElementById(`tab-${tool}`).classList.add('active');
     
-    // Controla visibilidade da coluna de ordenação na lista de arquivos locais
-    // A ordenação só é relevante para a ferramenta "mesclar"
-    const sortHeaders = document.querySelectorAll('.sort-col-header');
-    sortHeaders.forEach(el => {
-        el.style.display = tool === 'merge' ? 'table-cell' : 'none';
-    });
-    
     resetLocalWorkspace();
     resetUploadWorkspace();
     
@@ -449,6 +442,8 @@ function renderLocalFiles() {
         if (imgSrc) {
             const img = document.createElement('img');
             img.src = imgSrc;
+            img.loading = 'lazy';
+            img.decoding = 'async';
             previewDiv.appendChild(img);
         } else {
             const badge = document.createElement('div');
@@ -512,16 +507,6 @@ function renderLocalFiles() {
     if (currentTool === 'compress') {
         scheduleCompressEstimate('local');
     }
-}
-function moveFile(index, direction) {
-    const targetIndex = index + direction;
-    if (targetIndex < 0 || targetIndex >= localFiles.length) return;
-    
-    const temp = localFiles[index];
-    localFiles[index] = localFiles[targetIndex];
-    localFiles[targetIndex] = temp;
-    
-    renderLocalFiles();
 }
 
 /* ===== ARRASTAR E SOLTAR PARA REORDENAR LINHAS ===== */
@@ -719,9 +704,11 @@ async function runLocalAction(action, merge = true) {
         const data = await parseApiJson(response, 'Erro no processamento');
         
         if (action === 'compress') {
-            let details = data.results.map(r => `${r.name}: ${r.orig_size} ➔ ${r.new_size} (-${r.reduction})`).join('\n');
-            showNotification(`Compactação concluída!\nSalvo em: ${data.output_dir}`, 'success');
-            alert(`Resumo da Otimização:\n\n${details}`);
+            const previewLines = data.results.slice(0, 5).map(r => `• ${r.name}: ${r.orig_size} ➔ ${r.new_size} (-${r.reduction})`);
+            if (data.results.length > 5) {
+                previewLines.push(`... e mais ${data.results.length - 5} arquivo(s).`);
+            }
+            showNotification(`Compactação concluída! Salvo em: ${data.output_dir}\n${previewLines.join('\n')}`, 'success', 10000);
         } else {
             showNotification(`${data.message}\nSalvo em: ${data.output_file}`, 'success');
         }
@@ -765,6 +752,10 @@ function handleFileSelect(e) {
     addUploadedFiles(files);
 }
 
+const MAX_CONCURRENT_UPLOADS = 3;
+let uploadQueue = [];
+let activeUploadsCount = 0;
+
 function addUploadedFiles(files) {
     const allowed = files.filter(f => isFileAllowed(f.name));
     const skipped = files.length - allowed.length;
@@ -778,7 +769,7 @@ function addUploadedFiles(files) {
     const isSingleSelect = ['split'].includes(currentTool === 'convert' ? activeConvertTool : currentTool);
     
     const newItems = allowed.map(file => ({
-        id: Date.now() + '-' + Math.random(),
+        id: Date.now() + '-' + Math.random().toString(36).slice(2, 8),
         name: file.name,
         size: file.size,
         raw_file: file,
@@ -788,18 +779,34 @@ function addUploadedFiles(files) {
     }));
     
     if (isSingleSelect) {
+        uploadedFiles.forEach(revokeUploadedImageUrl);
+        uploadQueue = [];
         uploadedFiles = [newItems[0]];
+        uploadQueue.push(newItems[0]);
     } else {
         uploadedFiles = uploadedFiles.concat(newItems);
+        uploadQueue.push(...newItems);
     }
     
     renderUploadedFiles();
-    
-    // Inicia uploads em segundo plano
-    newItems.forEach(item => {
-        if (isSingleSelect && item !== uploadedFiles[0]) return; // Em seleção única, envia apenas o primeiro
-        uploadTempFileInBackground(item);
-    });
+    processUploadQueue();
+}
+
+function processUploadQueue() {
+    while (activeUploadsCount < MAX_CONCURRENT_UPLOADS && uploadQueue.length > 0) {
+        const nextItem = uploadQueue.shift();
+        if (!uploadedFiles.includes(nextItem)) {
+            continue;
+        }
+        activeUploadsCount++;
+        uploadTempFileInBackground(nextItem).finally(() => {
+            activeUploadsCount--;
+            processUploadQueue();
+            if (activeUploadsCount === 0 && uploadQueue.length === 0 && currentTool === 'compress') {
+                scheduleCompressEstimate('upload');
+            }
+        });
+    }
 }
 
 async function uploadTempFileInBackground(fileObj) {
@@ -813,6 +820,18 @@ async function uploadTempFileInBackground(fileObj) {
         });
         const data = await parseApiJson(res, 'Erro no processamento.');
         
+        // Se o arquivo foi removido enquanto enviava, limpa no servidor
+        if (!uploadedFiles.includes(fileObj)) {
+            if (data.temp_filename) {
+                apiFetch('/api/cleanup-temp', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ temp_filenames: [data.temp_filename] })
+                }).catch(() => {});
+            }
+            return;
+        }
+
         fileObj.temp_filename = data.temp_filename;
         fileObj.pages = data.pages;
         fileObj.status = 'completed';
@@ -826,8 +845,115 @@ async function uploadTempFileInBackground(fileObj) {
         fileObj.error = err.message;
         showNotification(`Erro ao enviar ${fileObj.name}: ${err.message}`, 'error');
     } finally {
-        renderUploadedFiles();
+        if (!updateUploadedFileCard(fileObj)) {
+            renderUploadedFiles();
+        }
     }
+}
+
+function _buildUploadCardElement(file, index) {
+    const card = document.createElement('div');
+    card.className = 'file-card';
+    card.dataset.fileId = String(file.id);
+    
+    if (currentTool === 'merge') {
+        makeDraggable(card, index, uploadedFiles, renderUploadedFiles);
+    }
+    
+    // Actions container
+    const actionsDiv = document.createElement('div');
+    actionsDiv.className = 'file-card-actions';
+    
+    // Zoom btn
+    const zoomBtn = document.createElement('button');
+    zoomBtn.className = 'btn-card-action btn-zoom';
+    zoomBtn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/><path d="M12 10h-2v2H9v-2H7V9h2V7h1v2h2v1z"/></svg>';
+    
+    const ext = file.name.split('.').pop().toLowerCase();
+    let imgSrc = '';
+    if (file.status === 'completed') {
+        if (ext === 'pdf') {
+            imgSrc = buildApiMediaUrl('/api/pdf-thumbnail', { temp_filename: file.temp_filename, page: 0, t: thumbnailCacheBuster });
+        } else if (['jpg', 'jpeg', 'png'].includes(ext)) {
+            imgSrc = getUploadedImageUrl(file);
+        }
+    }
+    
+    zoomBtn.onclick = (e) => {
+        e.stopPropagation();
+        const curIdx = uploadedFiles.indexOf(file);
+        if (imgSrc && curIdx >= 0) openZoomModal(curIdx, 'upload');
+    };
+    if (imgSrc) actionsDiv.appendChild(zoomBtn);
+    
+    // Delete btn
+    const deleteBtn = document.createElement('button');
+    deleteBtn.className = 'btn-card-action btn-delete';
+    deleteBtn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
+    deleteBtn.onclick = (e) => {
+        e.stopPropagation();
+        const curIdx = uploadedFiles.indexOf(file);
+        if (curIdx >= 0) removeUploadedFile(curIdx);
+    };
+    actionsDiv.appendChild(deleteBtn);
+    card.appendChild(actionsDiv);
+    
+    // Preview div
+    const previewDiv = document.createElement('div');
+    previewDiv.className = 'file-card-preview';
+    
+    if (file.status === 'uploading') {
+        previewDiv.innerHTML = '<div class="small-spinner"></div>';
+    } else if (file.status === 'error') {
+        previewDiv.innerHTML = '<div class="placeholder-badge" style="color:var(--danger);">ERRO</div>';
+    } else {
+        if (imgSrc) {
+            const img = document.createElement('img');
+            img.src = imgSrc;
+            img.loading = 'lazy';
+            img.decoding = 'async';
+            previewDiv.appendChild(img);
+        } else {
+            const badge = document.createElement('div');
+            badge.className = 'placeholder-badge';
+            badge.textContent = ext.toUpperCase();
+            previewDiv.appendChild(badge);
+        }
+    }
+    card.appendChild(previewDiv);
+    
+    // Info div
+    const infoDiv = document.createElement('div');
+    infoDiv.className = 'file-card-info';
+    
+    const nameDiv = document.createElement('div');
+    nameDiv.className = 'file-card-name';
+    nameDiv.textContent = file.name;
+    nameDiv.title = file.name;
+    
+    const metaDiv = document.createElement('div');
+    metaDiv.className = 'file-card-meta';
+    const size_bytes = file.size;
+    const sizeStr = size_bytes >= 1024*1024 ? `${(size_bytes / (1024*1024)).toFixed(2)} MB` : `${(size_bytes / 1024).toFixed(1)} KB`;
+    metaDiv.textContent = `${file.pages !== '-' ? file.pages + ' pág' : ''} • ${sizeStr}`;
+    
+    infoDiv.appendChild(nameDiv);
+    infoDiv.appendChild(metaDiv);
+    card.appendChild(infoDiv);
+    
+    return card;
+}
+
+function updateUploadedFileCard(fileObj) {
+    const grid = document.getElementById('upload-files-list');
+    if (!grid) return false;
+    const idx = uploadedFiles.indexOf(fileObj);
+    if (idx < 0) return false;
+    const existing = grid.querySelector(`.file-card[data-file-id="${CSS.escape(String(fileObj.id))}"]`);
+    if (!existing) return false;
+    const updatedCard = _buildUploadCardElement(fileObj, idx);
+    existing.replaceWith(updatedCard);
+    return true;
 }
 
 function renderUploadedFiles() {
@@ -838,91 +964,7 @@ function renderUploadedFiles() {
     document.getElementById('upload-files-area').style.display = uploadedFiles.length > 0 ? 'block' : 'none';
     
     uploadedFiles.forEach((file, index) => {
-        const card = document.createElement('div');
-        card.className = 'file-card';
-        
-        if (currentTool === 'merge') {
-            makeDraggable(card, index, uploadedFiles, renderUploadedFiles);
-        }
-        
-        // Actions container
-        const actionsDiv = document.createElement('div');
-        actionsDiv.className = 'file-card-actions';
-        
-        // Zoom btn
-        const zoomBtn = document.createElement('button');
-        zoomBtn.className = 'btn-card-action btn-zoom';
-        zoomBtn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/><path d="M12 10h-2v2H9v-2H7V9h2V7h1v2h2v1z"/></svg>';
-        
-        const ext = file.name.split('.').pop().toLowerCase();
-        let imgSrc = '';
-        if (file.status === 'completed') {
-            if (ext === 'pdf') {
-                imgSrc = buildApiMediaUrl('/api/pdf-thumbnail', { temp_filename: file.temp_filename, page: 0, t: thumbnailCacheBuster });
-            } else if (['jpg', 'jpeg', 'png'].includes(ext)) {
-                imgSrc = getUploadedImageUrl(file);
-            }
-        }
-        
-        zoomBtn.onclick = (e) => {
-            e.stopPropagation();
-            if(imgSrc) openZoomModal(index, 'upload');
-        };
-        if(imgSrc) actionsDiv.appendChild(zoomBtn);
-        
-        // Delete btn
-        const deleteBtn = document.createElement('button');
-        deleteBtn.className = 'btn-card-action btn-delete';
-        deleteBtn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
-        deleteBtn.onclick = (e) => {
-            e.stopPropagation();
-            removeUploadedFile(index);
-        };
-        actionsDiv.appendChild(deleteBtn);
-        card.appendChild(actionsDiv);
-        
-        // Preview div
-        const previewDiv = document.createElement('div');
-        previewDiv.className = 'file-card-preview';
-        
-        if (file.status === 'uploading') {
-            previewDiv.innerHTML = '<div class="small-spinner"></div>';
-        } else if (file.status === 'error') {
-            previewDiv.innerHTML = '<div class="placeholder-badge" style="color:var(--danger);">ERRO</div>';
-        } else {
-            if (imgSrc) {
-                const img = document.createElement('img');
-                img.src = imgSrc;
-                previewDiv.appendChild(img);
-            } else {
-                const badge = document.createElement('div');
-                badge.className = 'placeholder-badge';
-                badge.textContent = ext.toUpperCase();
-                previewDiv.appendChild(badge);
-            }
-        }
-        card.appendChild(previewDiv);
-        
-        // Info div
-        const infoDiv = document.createElement('div');
-        infoDiv.className = 'file-card-info';
-        
-        const nameDiv = document.createElement('div');
-        nameDiv.className = 'file-card-name';
-        nameDiv.textContent = file.name;
-        nameDiv.title = file.name;
-        
-        const metaDiv = document.createElement('div');
-        metaDiv.className = 'file-card-meta';
-        const size_bytes = file.size;
-        const sizeStr = size_bytes >= 1024*1024 ? `${(size_bytes / (1024*1024)).toFixed(2)} MB` : `${(size_bytes / 1024).toFixed(1)} KB`;
-        metaDiv.textContent = `${file.pages !== '-' ? file.pages + ' pág' : ''} • ${sizeStr}`;
-        
-        infoDiv.appendChild(nameDiv);
-        infoDiv.appendChild(metaDiv);
-        card.appendChild(infoDiv);
-        
-        grid.appendChild(card);
+        grid.appendChild(_buildUploadCardElement(file, index));
     });
 
     const select = document.getElementById('upload-merge-base-file');
@@ -956,6 +998,7 @@ function clearUploadFiles(cleanupServer = true) {
         }
     }
     uploadedFiles.forEach(revokeUploadedImageUrl);
+    uploadQueue = [];
     uploadedFiles = [];
     document.getElementById('drop-zone').style.display = 'flex';
     const gridContainer = document.getElementById('upload-files-list');
@@ -1131,7 +1174,7 @@ async function runUploadAction(action, merge = true) {
 
 let notificationTimer = null;
 
-function showNotification(message, type = 'success') {
+function showNotification(message, type = 'success', durationMs = 6000) {
     const box = document.getElementById('notification-box');
     const msgEl = document.getElementById('notification-message');
     
@@ -1139,13 +1182,13 @@ function showNotification(message, type = 'success') {
     msgEl.textContent = String(message ?? '');
     box.style.display = 'flex';
     
-    // Cancela timer anterior e oculta automaticamente após 6 segundos
+    // Cancela timer anterior e oculta automaticamente após durationMs
     if (notificationTimer) {
         clearTimeout(notificationTimer);
     }
     notificationTimer = setTimeout(() => {
         hideNotification();
-    }, 6000);
+    }, durationMs);
 }
 
 function hideNotification() {
@@ -1339,31 +1382,6 @@ function updateRangesInput(mode) {
     }
     
     document.getElementById(`${mode}-split-ranges`).value = ranges.join(', ');
-}
-
-async function handleTempUpload(file) {
-    showLoader('Carregando PDF...', 'Enviando arquivo temporário para gerar pré-visualização...');
-    try {
-        const formData = new FormData();
-        formData.append('file', file);
-        
-        const res = await apiFetch('/api/upload-temp', {
-            method: 'POST',
-            body: formData
-        });
-        const data = await parseApiJson(res, 'Erro ao carregar arquivo no servidor.');
-        
-        uploadedFiles = [{ name: file.name, size: file.size, temp_filename: data.temp_filename }];
-        renderUploadedFiles();
-        
-        loadVisualThumbnails('upload', file.name, data.temp_filename);
-        
-    } catch (err) {
-        showNotification(err.message, 'error');
-        clearUploadFiles();
-    } finally {
-        hideLoader();
-    }
 }
 
 function resetLocalWorkspace() {
@@ -1585,6 +1603,7 @@ function removeLocalFile(index) {
 function removeUploadedFile(index) {
     const removed = uploadedFiles[index];
     if (removed) {
+        uploadQueue = uploadQueue.filter(item => item !== removed);
         revokeUploadedImageUrl(removed);
         if (removed.temp_filename) {
             apiFetch('/api/cleanup-temp', {
@@ -1769,6 +1788,7 @@ function scheduleCompressEstimate(mode) {
                 body: JSON.stringify(payload),
                 signal: controller.signal
             });
+            if (res.status === 499) return;
             const data = await parseApiJson(res, 'Erro ao calcular.');
             compressEstimateCache.set(cacheKey, data);
             renderCompressPreviewData(mode, data);

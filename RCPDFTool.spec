@@ -7,6 +7,7 @@ a = Analysis(
     binaries=[],
     datas=[('templates', 'templates'), ('static', 'static')],
     hiddenimports=[
+        'waitress',
         'pystray', 'pystray._win32',
         'PIL', 'PIL.Image', 'PIL.ImageDraw', 'PIL.ImageFont', 'PIL.ImageOps',
         'six', 'openpyxl', 'pdf2docx', 'docx',
@@ -15,10 +16,24 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=[
+        'matplotlib', 'scipy', 'pandas', 'IPython', 'notebook',
+        'pytest', 'unittest', 'pydoc', 'doctest', 'ensurepip',
+        'idlelib', 'turtledemo', 'test'
+    ],
     noarchive=False,
-    optimize=0,
+    optimize=1,
 )
+
+# Remove binários pesados não utilizados (codec de vídeo FFmpeg do OpenCV ~29MB e AVIF do Pillow ~7.5MB)
+_EXCLUDED_BINARY_PATTERNS = (
+    'opencv_videoio_ffmpeg',
+    '_avif',
+)
+a.binaries = [
+    b for b in a.binaries
+    if not any(pat in b[0].lower() for pat in _EXCLUDED_BINARY_PATTERNS)
+]
 pyz = PYZ(a.pure)
 
 exe = EXE(

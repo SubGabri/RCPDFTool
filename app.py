@@ -5,6 +5,7 @@ import sys
 import uuid
 import shutil
 import socket
+import hashlib
 import secrets
 import logging
 import subprocess
@@ -13,6 +14,8 @@ import webbrowser
 import threading
 import time
 import winreg
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from logging.handlers import RotatingFileHandler
 from urllib.parse import quote, urlparse
 from flask import Flask, request, jsonify, render_template, send_file
@@ -46,6 +49,43 @@ logger = _setup_logging()
 ALLOWED_EXTENSIONS = {'.pdf', '.docx', '.doc', '.xlsx', '.xls', '.jpg', '.jpeg', '.png'}
 INVALID_WIN_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 API_TOKEN = secrets.token_urlsafe(32)
+
+# Cache LRU thread-safe para miniaturas de PDF (evita reabrir e re-renderizar PDFs repetidamente)
+_THUMB_CACHE = OrderedDict()
+_THUMB_CACHE_BYTES = 0
+_THUMB_CACHE_LOCK = threading.Lock()
+_THUMB_CACHE_MAX_ITEMS = 256
+_THUMB_CACHE_MAX_BYTES = 24 * 1024 * 1024  # 24 MB
+
+# Cancelamento cooperativo para estimativa de compactação e lock para diálogo de pastas
+_ESTIMATE_LOCK = threading.Lock()
+_ESTIMATE_SEQ = {'local': 0, 'upload': 0}
+_BROWSE_LOCK = threading.Lock()
+_WSGI_SERVER = None
+
+
+def _thumb_cache_get(key):
+    with _THUMB_CACHE_LOCK:
+        val = _THUMB_CACHE.get(key)
+        if val is not None:
+            _THUMB_CACHE.move_to_end(key)
+        return val
+
+
+def _thumb_cache_put(key, img_bytes):
+    global _THUMB_CACHE_BYTES
+    size = len(img_bytes)
+    if size > _THUMB_CACHE_MAX_BYTES // 4:
+        return
+    with _THUMB_CACHE_LOCK:
+        old = _THUMB_CACHE.pop(key, None)
+        if old is not None:
+            _THUMB_CACHE_BYTES -= len(old)
+        _THUMB_CACHE[key] = img_bytes
+        _THUMB_CACHE_BYTES += size
+        while len(_THUMB_CACHE) > _THUMB_CACHE_MAX_ITEMS or _THUMB_CACHE_BYTES > _THUMB_CACHE_MAX_BYTES:
+            _, evicted = _THUMB_CACHE.popitem(last=False)
+            _THUMB_CACHE_BYTES -= len(evicted)
 
 
 def sanitize_filename(name, fallback='arquivo'):
@@ -184,32 +224,53 @@ def list_folder():
         return jsonify({'error': 'O caminho especificado não é uma pasta.'}), 400
         
     try:
-        files_list = []
-        for filename in os.listdir(folder_path):
-            ext = os.path.splitext(filename)[1].lower()
-            if ext in ALLOWED_EXTENSIONS:
-                full_path = os.path.join(folder_path, filename)
-                if not os.path.isfile(full_path):
+        entries = []
+        pdf_indices = []
+        with os.scandir(folder_path) as it:
+            for entry in it:
+                ext = os.path.splitext(entry.name)[1].lower()
+                if ext not in ALLOWED_EXTENSIONS:
                     continue
-                size_bytes = os.path.getsize(full_path)
-                
-                pages = '-'
-                if ext == '.pdf':
-                    try:
-                        with fitz.open(full_path) as doc:
-                            pages = 'Protegido' if doc.needs_pass else len(doc)
-                    except Exception as e:
-                        logger.warning('Falha ao ler PDF %s: %s', full_path, e)
-                        pages = 'Erro'
-                
-                files_list.append({
-                    'name': filename,
+                try:
+                    if not entry.is_file():
+                        continue
+                    size_bytes = entry.stat().st_size
+                except OSError:
+                    continue
+                idx = len(entries)
+                entries.append({
+                    'name': entry.name,
                     'ext': ext,
                     'size': f"{size_bytes / (1024*1024):.2f} MB" if size_bytes >= 1024*1024 else f"{size_bytes / 1024:.1f} KB",
                     'size_bytes': size_bytes,
-                    'pages': pages
+                    'pages': '-',
+                    '_path': entry.path,
                 })
-        
+                if ext == '.pdf':
+                    pdf_indices.append(idx)
+
+        def _count_pdf_pages(item_idx):
+            path = entries[item_idx]['_path']
+            try:
+                with fitz.open(path) as doc:
+                    return item_idx, ('Protegido' if doc.needs_pass else len(doc))
+            except Exception as e:
+                logger.warning('Falha ao ler PDF %s: %s', path, e)
+                return item_idx, 'Erro'
+
+        if len(pdf_indices) > 8:
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                for item_idx, pages_val in pool.map(_count_pdf_pages, pdf_indices):
+                    entries[item_idx]['pages'] = pages_val
+        else:
+            for item_idx in pdf_indices:
+                _, pages_val = _count_pdf_pages(item_idx)
+                entries[item_idx]['pages'] = pages_val
+
+        files_list = [
+            {k: v for k, v in item.items() if k != '_path'}
+            for item in entries
+        ]
         # Ordena por nome
         files_list.sort(key=lambda x: x['name'].lower())
         return jsonify({'files': files_list, 'folder_path': folder_path})
@@ -380,46 +441,60 @@ def _fallback_docx_to_pdf(input_path, output_path):
     html_parts.append('</body></html>')
     _render_html_to_pdf(''.join(html_parts), output_path, landscape=False)
 
-def convert_docx_to_pdf(input_path, output_path):
-    abs_in = os.path.abspath(input_path)
-    abs_out = os.path.abspath(output_path)
-    com_error = None
+def convert_docx_batch_to_pdf(file_pairs):
+    """Converte um ou mais arquivos Word para PDF reutilizando uma única instância COM isolada."""
+    if not file_pairs:
+        return
+    pending_fallback = []
+    com_init_error = None
 
     try:
         import pythoncom
         import win32com.client
         pythoncom.CoInitialize()
         word = None
-        doc = None
         try:
             word = win32com.client.DispatchEx("Word.Application")
             word.Visible = False
             word.DisplayAlerts = 0
-            doc = word.Documents.Open(abs_in, ReadOnly=True)
-            doc.SaveAs(abs_out, FileFormat=17)  # 17 = wdFormatPDF
+            for in_path, out_path in file_pairs:
+                abs_in = os.path.abspath(in_path)
+                abs_out = os.path.abspath(out_path)
+                doc = None
+                try:
+                    doc = word.Documents.Open(abs_in, ReadOnly=True)
+                    doc.SaveAs(abs_out, FileFormat=17)  # 17 = wdFormatPDF
+                except Exception as item_err:
+                    pending_fallback.append((abs_in, abs_out, item_err))
+                finally:
+                    if doc is not None:
+                        try: doc.Close(False)
+                        except Exception: pass
+                if not (os.path.exists(abs_out) and os.path.getsize(abs_out) > 0):
+                    if not any(p[1] == abs_out for p in pending_fallback):
+                        pending_fallback.append((abs_in, abs_out, Exception('Saída PDF vazia via Word COM')))
         finally:
-            if doc is not None:
-                try: doc.Close(False)
-                except Exception: pass
             if word is not None:
                 try: word.Quit()
                 except Exception: pass
             pythoncom.CoUninitialize()
-        if os.path.exists(abs_out) and os.path.getsize(abs_out) > 0:
-            return
     except Exception as e:
-        com_error = e
+        com_init_error = e
+        pending_fallback = [(os.path.abspath(i), os.path.abspath(o), com_init_error) for i, o in file_pairs]
 
-    # Fallback nativo Python (funciona mesmo sem Office ou sem impressora configurada)
-    if abs_in.lower().endswith('.docx'):
-        try:
-            _fallback_docx_to_pdf(abs_in, abs_out)
-            if os.path.exists(abs_out) and os.path.getsize(abs_out) > 0:
-                return
-        except Exception as fallback_err:
-            raise Exception(f"Erro ao converter Word para PDF: {fallback_err} (Erro COM: {com_error})")
+    for abs_in, abs_out, com_err in pending_fallback:
+        if abs_in.lower().endswith('.docx'):
+            try:
+                _fallback_docx_to_pdf(abs_in, abs_out)
+                if os.path.exists(abs_out) and os.path.getsize(abs_out) > 0:
+                    continue
+            except Exception as fallback_err:
+                raise Exception(f"Erro ao converter Word para PDF: {fallback_err} (Erro COM: {com_err})")
+        raise Exception(f"Erro ao converter arquivo Word para PDF: {com_err}")
 
-    raise Exception(f"Erro ao converter arquivo Word para PDF: {com_error}")
+
+def convert_docx_to_pdf(input_path, output_path):
+    convert_docx_batch_to_pdf([(input_path, output_path)])
 
 def convert_pdf_to_docx(input_path, output_path):
     abs_in = os.path.abspath(input_path)
@@ -507,59 +582,72 @@ def _fallback_xlsx_to_pdf(input_path, output_path):
     html_parts.append('</body></html>')
     _render_html_to_pdf(''.join(html_parts), output_path, landscape=(overall_max_cols > 6))
 
-def convert_xlsx_to_pdf(input_path, output_path):
-    abs_in = os.path.abspath(input_path)
-    abs_out = os.path.abspath(output_path)
-    com_error = None
-    temp_xlsx = None
+def convert_xlsx_batch_to_pdf(file_pairs):
+    """Converte uma ou mais planilhas Excel para PDF reutilizando uma única instância COM isolada."""
+    if not file_pairs:
+        return
+    pending_fallback = []
+    com_init_error = None
 
     try:
         import pythoncom
         import win32com.client
         pythoncom.CoInitialize()
         excel = None
-        wb = None
         try:
             excel = win32com.client.DispatchEx("Excel.Application")
             excel.Visible = False
             excel.DisplayAlerts = False
-            wb = excel.Workbooks.Open(abs_in, ReadOnly=True)
-            try:
-                wb.ExportAsFixedFormat(0, abs_out)  # 0 = xlTypePDF
-            except Exception as exp_err:
-                # Se for arquivo .xls antigo e falhar por falta de impressora, converte para .xlsx temporário
-                if abs_in.lower().endswith('.xls'):
-                    temp_xlsx = os.path.join(UPLOAD_FOLDER, f"temp_xls_conv_{uuid.uuid4().hex[:8]}.xlsx")
-                    wb.SaveAs(os.path.abspath(temp_xlsx), FileFormat=51)  # 51 = xlOpenXMLWorkbook (.xlsx)
-                raise exp_err
+            for in_path, out_path in file_pairs:
+                abs_in = os.path.abspath(in_path)
+                abs_out = os.path.abspath(out_path)
+                wb = None
+                temp_xlsx = None
+                try:
+                    wb = excel.Workbooks.Open(abs_in, ReadOnly=True)
+                    try:
+                        wb.ExportAsFixedFormat(0, abs_out)  # 0 = xlTypePDF
+                    except Exception as exp_err:
+                        if abs_in.lower().endswith('.xls'):
+                            temp_xlsx = os.path.join(UPLOAD_FOLDER, f"temp_xls_conv_{uuid.uuid4().hex[:8]}.xlsx")
+                            wb.SaveAs(os.path.abspath(temp_xlsx), FileFormat=51)  # 51 = .xlsx
+                        pending_fallback.append((abs_in, abs_out, temp_xlsx, exp_err))
+                except Exception as open_err:
+                    pending_fallback.append((abs_in, abs_out, temp_xlsx, open_err))
+                finally:
+                    if wb is not None:
+                        try: wb.Close(False)
+                        except Exception: pass
+                if not (os.path.exists(abs_out) and os.path.getsize(abs_out) > 0):
+                    if not any(p[1] == abs_out for p in pending_fallback):
+                        pending_fallback.append((abs_in, abs_out, temp_xlsx, Exception('Saída PDF vazia via Excel COM')))
         finally:
-            if wb is not None:
-                try: wb.Close(False)
-                except Exception: pass
             if excel is not None:
                 try: excel.Quit()
                 except Exception: pass
             pythoncom.CoUninitialize()
-        if os.path.exists(abs_out) and os.path.getsize(abs_out) > 0:
-            return
     except Exception as e:
-        com_error = e
+        com_init_error = e
+        pending_fallback = [(os.path.abspath(i), os.path.abspath(o), None, com_init_error) for i, o in file_pairs]
 
-    # Fallback nativo Python (funciona mesmo sem impressora instalada no Windows ou sem Excel)
-    target_xlsx = temp_xlsx if (temp_xlsx and os.path.exists(temp_xlsx)) else abs_in
-    try:
-        if target_xlsx.lower().endswith('.xlsx'):
-            _fallback_xlsx_to_pdf(target_xlsx, abs_out)
-            if os.path.exists(abs_out) and os.path.getsize(abs_out) > 0:
-                return
-    except Exception as fallback_err:
-        raise Exception(f"Erro ao converter planilha para PDF: {fallback_err} (Erro COM: {com_error})")
-    finally:
-        if temp_xlsx and os.path.exists(temp_xlsx):
-            try: os.remove(temp_xlsx)
-            except Exception: pass
+    for abs_in, abs_out, temp_xlsx, com_err in pending_fallback:
+        target_xlsx = temp_xlsx if (temp_xlsx and os.path.exists(temp_xlsx)) else abs_in
+        try:
+            if target_xlsx.lower().endswith('.xlsx'):
+                _fallback_xlsx_to_pdf(target_xlsx, abs_out)
+                if os.path.exists(abs_out) and os.path.getsize(abs_out) > 0:
+                    continue
+        except Exception as fallback_err:
+            raise Exception(f"Erro ao converter planilha para PDF: {fallback_err} (Erro COM: {com_err})")
+        finally:
+            if temp_xlsx and os.path.exists(temp_xlsx):
+                try: os.remove(temp_xlsx)
+                except Exception: pass
+        raise Exception(f"Erro ao converter planilha Excel para PDF: {com_err}")
 
-    raise Exception(f"Erro ao converter planilha Excel para PDF: {com_error}")
+
+def convert_xlsx_to_pdf(input_path, output_path):
+    convert_xlsx_batch_to_pdf([(input_path, output_path)])
 
 def convert_pdf_to_excel(input_path, output_path):
     import openpyxl
@@ -740,55 +828,72 @@ def local_action():
             generated_files = []
             single_input = (len(files_list) == 1)
             user_output_name = data.get('output_name', '').strip()
-            
-            for filename in files_list:
-                input_path = safe_join(folder_path, filename)
-                base_name = sanitize_filename(os.path.splitext(filename)[0], fallback='arquivo')
-                if not os.path.isfile(input_path):
-                    continue
-                    
-                if action == 'jpg_to_pdf':
-                    merge_output = data.get('merge_output', True)
-                    if merge_output:
-                        out_fname = _resolve_output_filename(
-                            user_output_name,
-                            base_name if single_input else 'imagens_convertidas',
-                            '.pdf',
-                            ['imagem_convertida.pdf'] if single_input else []
-                        )
-                        dest_path = safe_join(output_dir, out_fname)
-                        valid_paths = [safe_join(folder_path, f) for f in files_list if os.path.isfile(safe_join(folder_path, f))]
-                        convert_images_to_single_pdf(valid_paths, dest_path)
-                        generated_files = [dest_path]
-                        break
-                    else:
-                        out_fname = _resolve_output_filename(user_output_name, base_name, '.pdf', ['imagem_convertida.pdf']) if single_input else f"{base_name}.pdf"
-                        dest_path = safe_join(output_dir, out_fname)
-                        convert_jpg_to_pdf(input_path, dest_path)
-                        generated_files.append(dest_path)
-                elif action == 'pdf_to_jpg':
-                    imgs = convert_pdf_to_jpg(input_path, output_dir, base_name)
-                    generated_files.extend(imgs)
-                elif action == 'docx_to_pdf':
+
+            if action == 'docx_to_pdf':
+                pairs = []
+                for filename in files_list:
+                    input_path = safe_join(folder_path, filename)
+                    if not os.path.isfile(input_path):
+                        continue
+                    base_name = sanitize_filename(os.path.splitext(filename)[0], fallback='arquivo')
                     out_fname = _resolve_output_filename(user_output_name, base_name, '.pdf', ['documento_convertido.pdf']) if single_input else f"{base_name}.pdf"
                     dest_path = safe_join(output_dir, out_fname)
-                    convert_docx_to_pdf(input_path, dest_path)
-                    generated_files.append(dest_path)
-                elif action == 'pdf_to_docx':
-                    out_fname = _resolve_output_filename(user_output_name, base_name, '.docx', ['documento_editavel.docx']) if single_input else f"{base_name}.docx"
-                    dest_path = safe_join(output_dir, out_fname)
-                    convert_pdf_to_docx(input_path, dest_path)
-                    generated_files.append(dest_path)
-                elif action == 'xlsx_to_pdf':
+                    pairs.append((input_path, dest_path))
+                if pairs:
+                    convert_docx_batch_to_pdf(pairs)
+                    generated_files.extend([dest for _, dest in pairs])
+            elif action == 'xlsx_to_pdf':
+                pairs = []
+                for filename in files_list:
+                    input_path = safe_join(folder_path, filename)
+                    if not os.path.isfile(input_path):
+                        continue
+                    base_name = sanitize_filename(os.path.splitext(filename)[0], fallback='arquivo')
                     out_fname = _resolve_output_filename(user_output_name, base_name, '.pdf', ['planilha_convertida.pdf']) if single_input else f"{base_name}.pdf"
                     dest_path = safe_join(output_dir, out_fname)
-                    convert_xlsx_to_pdf(input_path, dest_path)
-                    generated_files.append(dest_path)
-                elif action == 'pdf_to_excel':
-                    out_fname = _resolve_output_filename(user_output_name, base_name, '.xlsx', ['tabelas_extraidas.xlsx']) if single_input else f"{base_name}.xlsx"
-                    dest_path = safe_join(output_dir, out_fname)
-                    convert_pdf_to_excel(input_path, dest_path)
-                    generated_files.append(dest_path)
+                    pairs.append((input_path, dest_path))
+                if pairs:
+                    convert_xlsx_batch_to_pdf(pairs)
+                    generated_files.extend([dest for _, dest in pairs])
+            else:
+                for filename in files_list:
+                    input_path = safe_join(folder_path, filename)
+                    base_name = sanitize_filename(os.path.splitext(filename)[0], fallback='arquivo')
+                    if not os.path.isfile(input_path):
+                        continue
+                        
+                    if action == 'jpg_to_pdf':
+                        merge_output = data.get('merge_output', True)
+                        if merge_output:
+                            out_fname = _resolve_output_filename(
+                                user_output_name,
+                                base_name if single_input else 'imagens_convertidas',
+                                '.pdf',
+                                ['imagem_convertida.pdf'] if single_input else []
+                            )
+                            dest_path = safe_join(output_dir, out_fname)
+                            valid_paths = [safe_join(folder_path, f) for f in files_list if os.path.isfile(safe_join(folder_path, f))]
+                            convert_images_to_single_pdf(valid_paths, dest_path)
+                            generated_files = [dest_path]
+                            break
+                        else:
+                            out_fname = _resolve_output_filename(user_output_name, base_name, '.pdf', ['imagem_convertida.pdf']) if single_input else f"{base_name}.pdf"
+                            dest_path = safe_join(output_dir, out_fname)
+                            convert_jpg_to_pdf(input_path, dest_path)
+                            generated_files.append(dest_path)
+                    elif action == 'pdf_to_jpg':
+                        imgs = convert_pdf_to_jpg(input_path, output_dir, base_name)
+                        generated_files.extend(imgs)
+                    elif action == 'pdf_to_docx':
+                        out_fname = _resolve_output_filename(user_output_name, base_name, '.docx', ['documento_editavel.docx']) if single_input else f"{base_name}.docx"
+                        dest_path = safe_join(output_dir, out_fname)
+                        convert_pdf_to_docx(input_path, dest_path)
+                        generated_files.append(dest_path)
+                    elif action == 'pdf_to_excel':
+                        out_fname = _resolve_output_filename(user_output_name, base_name, '.xlsx', ['tabelas_extraidas.xlsx']) if single_input else f"{base_name}.xlsx"
+                        dest_path = safe_join(output_dir, out_fname)
+                        convert_pdf_to_excel(input_path, dest_path)
+                        generated_files.append(dest_path)
                     
             if len(generated_files) == 1:
                 return jsonify({'message': 'Arquivo convertido com sucesso!', 'output_file': generated_files[0]})
@@ -962,54 +1067,71 @@ def upload_action():
                 work_dir = os.path.join(UPLOAD_FOLDER, f"conv_{uuid.uuid4().hex[:8]}")
                 os.makedirs(work_dir, exist_ok=True)
                 try:
-                    for i, temp_path in enumerate(temp_paths):
-                        if not os.path.isfile(temp_path):
-                            continue
-                        orig_name = original_filenames[i] if i < len(original_filenames) else f"arquivo_{i+1}"
-                        base_name = sanitize_filename(os.path.splitext(orig_name)[0], fallback=f"arquivo_{i+1}")
-                        
-                        if action == 'jpg_to_pdf':
-                            merge_output = request.form.get('merge_output', 'true') == 'true'
-                            if merge_output:
-                                out_fname = _resolve_output_filename(
-                                    user_output_name,
-                                    base_name if single_input else 'imagens_convertidas',
-                                    '.pdf',
-                                    ['imagem_convertida.pdf'] if single_input else []
-                                )
-                                dest_path = safe_join(work_dir, out_fname)
-                                valid_paths = [p for p in temp_paths if os.path.isfile(p)]
-                                convert_images_to_single_pdf(valid_paths, dest_path)
-                                generated_files = [dest_path]
-                                break
-                            else:
-                                out_fname = _resolve_output_filename(user_output_name, base_name, '.pdf', ['imagem_convertida.pdf']) if single_input else f"{base_name}.pdf"
-                                dest_path = safe_join(work_dir, out_fname)
-                                convert_jpg_to_pdf(temp_path, dest_path)
-                                generated_files.append(dest_path)
-                        elif action == 'pdf_to_jpg':
-                            imgs = convert_pdf_to_jpg(temp_path, work_dir, base_name)
-                            generated_files.extend(imgs)
-                        elif action == 'docx_to_pdf':
+                    if action == 'docx_to_pdf':
+                        pairs = []
+                        for i, temp_path in enumerate(temp_paths):
+                            if not os.path.isfile(temp_path):
+                                continue
+                            orig_name = original_filenames[i] if i < len(original_filenames) else f"arquivo_{i+1}"
+                            base_name = sanitize_filename(os.path.splitext(orig_name)[0], fallback=f"arquivo_{i+1}")
                             out_fname = _resolve_output_filename(user_output_name, base_name, '.pdf', ['documento_convertido.pdf']) if single_input else f"{base_name}.pdf"
                             dest_path = safe_join(work_dir, out_fname)
-                            convert_docx_to_pdf(temp_path, dest_path)
-                            generated_files.append(dest_path)
-                        elif action == 'pdf_to_docx':
-                            out_fname = _resolve_output_filename(user_output_name, base_name, '.docx', ['documento_editavel.docx']) if single_input else f"{base_name}.docx"
-                            dest_path = safe_join(work_dir, out_fname)
-                            convert_pdf_to_docx(temp_path, dest_path)
-                            generated_files.append(dest_path)
-                        elif action == 'xlsx_to_pdf':
+                            pairs.append((temp_path, dest_path))
+                        if pairs:
+                            convert_docx_batch_to_pdf(pairs)
+                            generated_files.extend([dest for _, dest in pairs])
+                    elif action == 'xlsx_to_pdf':
+                        pairs = []
+                        for i, temp_path in enumerate(temp_paths):
+                            if not os.path.isfile(temp_path):
+                                continue
+                            orig_name = original_filenames[i] if i < len(original_filenames) else f"arquivo_{i+1}"
+                            base_name = sanitize_filename(os.path.splitext(orig_name)[0], fallback=f"arquivo_{i+1}")
                             out_fname = _resolve_output_filename(user_output_name, base_name, '.pdf', ['planilha_convertida.pdf']) if single_input else f"{base_name}.pdf"
                             dest_path = safe_join(work_dir, out_fname)
-                            convert_xlsx_to_pdf(temp_path, dest_path)
-                            generated_files.append(dest_path)
-                        elif action == 'pdf_to_excel':
-                            out_fname = _resolve_output_filename(user_output_name, base_name, '.xlsx', ['tabelas_extraidas.xlsx']) if single_input else f"{base_name}.xlsx"
-                            dest_path = safe_join(work_dir, out_fname)
-                            convert_pdf_to_excel(temp_path, dest_path)
-                            generated_files.append(dest_path)
+                            pairs.append((temp_path, dest_path))
+                        if pairs:
+                            convert_xlsx_batch_to_pdf(pairs)
+                            generated_files.extend([dest for _, dest in pairs])
+                    else:
+                        for i, temp_path in enumerate(temp_paths):
+                            if not os.path.isfile(temp_path):
+                                continue
+                            orig_name = original_filenames[i] if i < len(original_filenames) else f"arquivo_{i+1}"
+                            base_name = sanitize_filename(os.path.splitext(orig_name)[0], fallback=f"arquivo_{i+1}")
+                            
+                            if action == 'jpg_to_pdf':
+                                merge_output = request.form.get('merge_output', 'true') == 'true'
+                                if merge_output:
+                                    out_fname = _resolve_output_filename(
+                                        user_output_name,
+                                        base_name if single_input else 'imagens_convertidas',
+                                        '.pdf',
+                                        ['imagem_convertida.pdf'] if single_input else []
+                                    )
+                                    dest_path = safe_join(work_dir, out_fname)
+                                    valid_paths = [p for p in temp_paths if os.path.isfile(p)]
+                                    convert_images_to_single_pdf(valid_paths, dest_path)
+                                    generated_files = [dest_path]
+                                    break
+                                else:
+                                    out_fname = _resolve_output_filename(user_output_name, base_name, '.pdf', ['imagem_convertida.pdf']) if single_input else f"{base_name}.pdf"
+                                    dest_path = safe_join(work_dir, out_fname)
+                                    convert_jpg_to_pdf(temp_path, dest_path)
+                                    generated_files.append(dest_path)
+                            elif action == 'pdf_to_jpg':
+                                imgs = convert_pdf_to_jpg(temp_path, work_dir, base_name)
+                                generated_files.extend(imgs)
+                            elif action == 'pdf_to_docx':
+                                out_fname = _resolve_output_filename(user_output_name, base_name, '.docx', ['documento_editavel.docx']) if single_input else f"{base_name}.docx"
+                                dest_path = safe_join(work_dir, out_fname)
+                                convert_pdf_to_docx(temp_path, dest_path)
+                                generated_files.append(dest_path)
+                            elif action == 'pdf_to_excel':
+                                out_fname = _resolve_output_filename(user_output_name, base_name, '.xlsx', ['tabelas_extraidas.xlsx']) if single_input else f"{base_name}.xlsx"
+                                dest_path = safe_join(work_dir, out_fname)
+                                convert_pdf_to_excel(temp_path, dest_path)
+                                generated_files.append(dest_path)
                     
                     for tp in temp_paths:
                         try: os.remove(tp)
@@ -1142,6 +1264,11 @@ def estimate_compress():
         return f"{int(num_bytes)} B"
 
     try:
+        mode_key = 'upload' if mode == 'upload' else 'local'
+        with _ESTIMATE_LOCK:
+            _ESTIMATE_SEQ[mode_key] += 1
+            my_seq = _ESTIMATE_SEQ[mode_key]
+
         orig_total = sum(os.path.getsize(p) for p in paths)
 
         MAX_EXACT_FILES = 6
@@ -1160,6 +1287,8 @@ def estimate_compress():
         for level in ('extreme', 'recommended', 'low'):
             compressed_sum = 0
             for p in target_paths:
+                if _ESTIMATE_SEQ[mode_key] != my_seq:
+                    return jsonify({'cancelled': True}), 499
                 with open_pdf_checked(p) as doc:
                     compress_pdf_document(doc, level)
                     raw_bytes = doc.tobytes(garbage=4, deflate=True, use_objstms=True)
@@ -1235,16 +1364,29 @@ def pdf_thumbnail():
             
         if not file_path or not os.path.isfile(file_path):
             return 'Arquivo não encontrado', 404
+
+        st = os.stat(file_path)
+        cache_key = (os.path.abspath(file_path), st.st_mtime_ns, st.st_size, page_idx)
+        etag = '"' + hashlib.md5(f"{cache_key}".encode('utf-8')).hexdigest() + '"'
+
+        if request.headers.get('If-None-Match') == etag:
+            return '', 304, {'ETag': etag, 'Cache-Control': 'private, max-age=3600'}
+
+        img_bytes = _thumb_cache_get(cache_key)
+        if img_bytes is None:
+            with open_pdf_checked(file_path) as doc:
+                if page_idx < 0 or page_idx >= len(doc):
+                    return 'Índice de página fora do limite', 400
+                    
+                page = doc[page_idx]
+                pix = page.get_pixmap(dpi=60)
+                img_bytes = pix.tobytes("png")
+            _thumb_cache_put(cache_key, img_bytes)
             
-        with open_pdf_checked(file_path) as doc:
-            if page_idx < 0 or page_idx >= len(doc):
-                return 'Índice de página fora do limite', 400
-                
-            page = doc[page_idx]
-            pix = page.get_pixmap(dpi=60)
-            img_bytes = pix.tobytes("png")
-            
-        return send_file(io.BytesIO(img_bytes), mimetype='image/png')
+        resp = send_file(io.BytesIO(img_bytes), mimetype='image/png')
+        resp.headers['ETag'] = etag
+        resp.headers['Cache-Control'] = 'private, max-age=3600'
+        return resp
     except ValueError as e:
         return str(e), 400
     except Exception as e:
@@ -1310,29 +1452,35 @@ def browse_folder():
     if not initial_dir or not os.path.isdir(initial_dir):
         initial_dir = os.path.expanduser('~')
 
+    if not _BROWSE_LOCK.acquire(blocking=False):
+        return jsonify({'folder_path': ''})
+
     selected_path = ''
     try:
-        import tkinter as tk
-        from tkinter import filedialog
-        root = tk.Tk()
-        root.withdraw()
-        root.attributes('-topmost', True)
-        selected_path = filedialog.askdirectory(initialdir=initial_dir, title='Selecione a pasta com os arquivos - RCPDFTool')
-        root.destroy()
-    except Exception:
         try:
-            import pythoncom
-            import win32com.client
-            pythoncom.CoInitialize()
+            import tkinter as tk
+            from tkinter import filedialog
+            root = tk.Tk()
+            root.withdraw()
+            root.attributes('-topmost', True)
+            selected_path = filedialog.askdirectory(initialdir=initial_dir, title='Selecione a pasta com os arquivos - RCPDFTool')
+            root.destroy()
+        except Exception:
             try:
-                shell = win32com.client.Dispatch("Shell.Application")
-                folder = shell.BrowseForFolder(0, "Selecione a pasta com os arquivos - RCPDFTool", 0, initial_dir)
-                if folder:
-                    selected_path = folder.Self.Path
-            finally:
-                pythoncom.CoUninitialize()
-        except Exception as e:
-            return jsonify({'error': f'Não foi possível abrir o seletor de pastas: {str(e)}'}), 500
+                import pythoncom
+                import win32com.client
+                pythoncom.CoInitialize()
+                try:
+                    shell = win32com.client.Dispatch("Shell.Application")
+                    folder = shell.BrowseForFolder(0, "Selecione a pasta com os arquivos - RCPDFTool", 0, initial_dir)
+                    if folder:
+                        selected_path = folder.Self.Path
+                finally:
+                    pythoncom.CoUninitialize()
+            except Exception as e:
+                return jsonify({'error': f'Não foi possível abrir o seletor de pastas: {str(e)}'}), 500
+    finally:
+        _BROWSE_LOCK.release()
 
     if selected_path:
         selected_path = os.path.normpath(selected_path)
@@ -1498,8 +1646,15 @@ def _is_port_in_use(port=5000):
         return s.connect_ex(('127.0.0.1', port)) == 0
 
 def run_flask():
-    logger.info('Iniciando servidor RCPDFTool em http://127.0.0.1:5000')
-    app.run(host='127.0.0.1', port=5000, debug=False, use_reloader=False)
+    global _WSGI_SERVER
+    try:
+        from waitress import create_server
+        logger.info('Iniciando servidor Waitress RCPDFTool em http://127.0.0.1:5000')
+        _WSGI_SERVER = create_server(app, host='127.0.0.1', port=5000, threads=8)
+        _WSGI_SERVER.run()
+    except ImportError:
+        logger.info('Waitress indisponível; iniciando Flask em http://127.0.0.1:5000')
+        app.run(host='127.0.0.1', port=5000, debug=False, use_reloader=False)
 
 if __name__ == '__main__':
     # Evita múltiplas instâncias abertas: se já estiver rodando na porta 5000, apenas abre o navegador e encerra
@@ -1510,7 +1665,7 @@ if __name__ == '__main__':
     try:
         import pystray
 
-        # Flask in background thread
+        # WSGI server in background thread
         flask_thread = threading.Thread(target=run_flask, daemon=True)
         flask_thread.start()
 
@@ -1527,6 +1682,19 @@ if __name__ == '__main__':
             set_startup(not is_startup_enabled())
 
         def on_quit(icon, item):
+            logger.info('Encerrando RCPDFTool pelo menu da bandeja.')
+            if _WSGI_SERVER is not None:
+                try:
+                    _WSGI_SERVER.close()
+                except Exception:
+                    pass
+            cleanup_temp_folder(max_age_seconds=0)
+            for h in list(logger.handlers):
+                try:
+                    h.flush()
+                    h.close()
+                except Exception:
+                    pass
             icon.stop()
             os._exit(0)
 
@@ -1548,4 +1716,4 @@ if __name__ == '__main__':
         # Alternativa caso pystray não esteja disponível (modo de desenvolvimento)
         logger.info('pystray indisponível; iniciando servidor em modo console em http://127.0.0.1:5000')
         threading.Thread(target=open_browser, daemon=True).start()
-        app.run(host='127.0.0.1', port=5000, debug=False)
+        run_flask()

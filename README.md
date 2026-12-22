@@ -11,6 +11,21 @@
 
 O **RCPDFTool** é uma aplicação desktop com interface web moderna para manipulação, visualização e conversão de documentos PDF **100% offline e local**. Projetado para equipes e profissionais que processam grandes volumes de documentos sensíveis diariamente, ele elimina uploads para servidores externos (garantindo privacidade e conformidade com a **LGPD**), oferece processamento instantâneo em disco e pode ser distribuído como executável portátil único (`.exe`).
 
+![Tela inicial do RCPDFTool — Pasta Local (Lote)](docs/screenshots/01_mesclar.png)
+
+---
+
+## 🖼️ Telas da Aplicação
+
+| Compactação com Prévia de Tamanho Real | Divisão Visual por Miniaturas |
+| :---: | :---: |
+| ![Compactação com Prévia Real](docs/screenshots/02_compactar.png) | ![Divisão por Miniaturas](docs/screenshots/03_dividir.png) |
+
+<p align="center">
+  <strong>Suíte de Conversão Offline (6 Ferramentas)</strong><br/>
+  <img src="docs/screenshots/04_converter.png" alt="Suíte de Conversão" width="760"/>
+</p>
+
 ---
 
 ## ✨ Principais Diferenciais

@@ -783,6 +783,7 @@ body {
     font-size: 0.95rem;
     color: var(--text-primary);
     line-height: 1.4;
+    white-space: pre-line;
 }
 
 .notification-close {

@@ -1,3 +1,49 @@
+const API_TOKEN = document.querySelector('meta[name="rcpdf-token"]')?.getAttribute('content') || '';
+
+function apiFetch(url, options = {}) {
+    const headers = new Headers(options.headers || {});
+    if (API_TOKEN) {
+        headers.set('X-RCPDF-Token', API_TOKEN);
+    }
+    return fetch(url, { ...options, headers });
+}
+
+async function parseApiJson(response, fallbackError = 'Erro ao processar solicitação.') {
+    const contentType = response.headers.get('Content-Type') || '';
+    if (contentType.includes('application/json')) {
+        const data = await response.json();
+        if (!response.ok) {
+            throw new Error(data.error || fallbackError);
+        }
+        return data;
+    }
+    const text = await response.text();
+    throw new Error(text && text.length < 200 ? text : `${fallbackError} (HTTP ${response.status})`);
+}
+
+function buildApiMediaUrl(path, paramsObj) {
+    const params = new URLSearchParams(paramsObj);
+    if (API_TOKEN) {
+        params.set('token', API_TOKEN);
+    }
+    return `${path}?${params.toString()}`;
+}
+
+function getUploadedImageUrl(fileObj) {
+    if (!fileObj || !fileObj.raw_file) return '';
+    if (!fileObj.objectUrl) {
+        fileObj.objectUrl = URL.createObjectURL(fileObj.raw_file);
+    }
+    return fileObj.objectUrl;
+}
+
+function revokeUploadedImageUrl(fileObj) {
+    if (fileObj && fileObj.objectUrl) {
+        URL.revokeObjectURL(fileObj.objectUrl);
+        fileObj.objectUrl = '';
+    }
+}
+
 let currentMode = 'local'; // 'local' ou 'upload'
 let currentTool = 'merge'; // 'merge', 'compress' ou 'split'
 let activeConvertTool = null; // Sub-ferramenta de conversão (ex: 'docx_to_pdf')
@@ -235,13 +281,12 @@ let thumbnailCacheBuster = Date.now();
 async function browseLocalFolder() {
     const currentPath = document.getElementById('folder-path').value.trim();
     try {
-        const res = await fetch('/api/browse-folder', {
+        const res = await apiFetch('/api/browse-folder', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ initial_dir: currentPath })
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Erro ao selecionar pasta.');
+        const data = await parseApiJson(res, 'Erro ao selecionar pasta.');
         if (data.folder_path) {
             document.getElementById('folder-path').value = data.folder_path;
             await loadLocalFolder();
@@ -262,24 +307,24 @@ async function openOutputFolder(targetPath = '') {
         pathToOpen = folderPath + '\\RCPDFTool_Output';
     }
     try {
-        const res = await fetch('/api/open-folder', {
+        const res = await apiFetch('/api/open-folder', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ path: pathToOpen })
         });
-        const data = await res.json();
         if (!res.ok) {
             // Se a subpasta RCPDFTool_Output ainda não existir, abre a pasta principal
             const folderPath = document.getElementById('folder-path').value.trim();
             if (folderPath && pathToOpen !== folderPath) {
-                await fetch('/api/open-folder', {
+                const fallbackRes = await apiFetch('/api/open-folder', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ path: folderPath })
                 });
+                await parseApiJson(fallbackRes, 'Erro ao abrir pasta.');
                 return;
             }
-            throw new Error(data.error || 'Erro ao abrir pasta.');
+            await parseApiJson(res, 'Erro ao abrir pasta.');
         }
     } catch (err) {
         showNotification(err.message, 'error');
@@ -302,17 +347,13 @@ async function loadLocalFolder(silent = false) {
     resetLocalWorkspace();
     
     try {
-        const response = await fetch('/api/list-folder', {
+        const response = await apiFetch('/api/list-folder', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ folder_path: folderPath })
         });
         
-        const data = await response.json();
-        
-        if (!response.ok) {
-            throw new Error(data.error || 'Erro ao listar pasta');
-        }
+        const data = await parseApiJson(response, 'Erro ao listar pasta');
         
         const isSingleSelect = ['split'].includes(currentTool === 'convert' ? activeConvertTool : currentTool);
         localFiles = data.files.filter(f => isFileAllowed(f.name)).map(f => ({ ...f, checked: !isSingleSelect }));
@@ -380,11 +421,9 @@ function renderLocalFiles() {
         const folderPath = document.getElementById('folder-path').value.trim();
         let imgSrc = '';
         if (ext === '.pdf') {
-            const queryParams = new URLSearchParams({ folder_path: folderPath, filename: file.name, page: 0, t: thumbnailCacheBuster });
-            imgSrc = `/api/pdf-thumbnail?${queryParams.toString()}`;
+            imgSrc = buildApiMediaUrl('/api/pdf-thumbnail', { folder_path: folderPath, filename: file.name, page: 0, t: thumbnailCacheBuster });
         } else if (['.jpg', '.jpeg', '.png'].includes(ext)) {
-            const queryParams = new URLSearchParams({ folder_path: folderPath, filename: file.name, t: thumbnailCacheBuster });
-            imgSrc = `/api/local-image?${queryParams.toString()}`;
+            imgSrc = buildApiMediaUrl('/api/local-image', { folder_path: folderPath, filename: file.name, t: thumbnailCacheBuster });
         }
         
         zoomBtn.onclick = (e) => {
@@ -671,17 +710,13 @@ async function runLocalAction(action, merge = true) {
     }
     
     try {
-        const response = await fetch('/api/local-action', {
+        const response = await apiFetch('/api/local-action', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
         });
         
-        const data = await response.json();
-        
-        if (!response.ok) {
-            throw new Error(data.error || 'Erro no processamento');
-        }
+        const data = await parseApiJson(response, 'Erro no processamento');
         
         if (action === 'compress') {
             let details = data.results.map(r => `${r.name}: ${r.orig_size} ➔ ${r.new_size} (-${r.reduction})`).join('\n');
@@ -772,12 +807,11 @@ async function uploadTempFileInBackground(fileObj) {
         const formData = new FormData();
         formData.append('file', fileObj.raw_file);
         
-        const res = await fetch('/api/upload-temp', {
+        const res = await apiFetch('/api/upload-temp', {
             method: 'POST',
             body: formData
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Erro no processamento.');
+        const data = await parseApiJson(res, 'Erro no processamento.');
         
         fileObj.temp_filename = data.temp_filename;
         fileObj.pages = data.pages;
@@ -824,9 +858,9 @@ function renderUploadedFiles() {
         let imgSrc = '';
         if (file.status === 'completed') {
             if (ext === 'pdf') {
-                imgSrc = `/api/pdf-thumbnail?temp_filename=${file.temp_filename}&page=0&t=${thumbnailCacheBuster}`;
+                imgSrc = buildApiMediaUrl('/api/pdf-thumbnail', { temp_filename: file.temp_filename, page: 0, t: thumbnailCacheBuster });
             } else if (['jpg', 'jpeg', 'png'].includes(ext)) {
-                imgSrc = URL.createObjectURL(file.raw_file);
+                imgSrc = getUploadedImageUrl(file);
             }
         }
         
@@ -914,13 +948,14 @@ function clearUploadFiles(cleanupServer = true) {
     if (cleanupServer && uploadedFiles.length > 0) {
         const tempNames = uploadedFiles.map(f => f.temp_filename).filter(Boolean);
         if (tempNames.length > 0) {
-            fetch('/api/cleanup-temp', {
+            apiFetch('/api/cleanup-temp', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ temp_filenames: tempNames })
             }).catch(() => {});
         }
     }
+    uploadedFiles.forEach(revokeUploadedImageUrl);
     uploadedFiles = [];
     document.getElementById('drop-zone').style.display = 'flex';
     const gridContainer = document.getElementById('upload-files-list');
@@ -1037,14 +1072,13 @@ async function runUploadAction(action, merge = true) {
     }
     
     try {
-        const response = await fetch('/api/upload-action', {
+        const response = await apiFetch('/api/upload-action', {
             method: 'POST',
             body: formData
         });
         
         if (!response.ok) {
-            const data = await response.json();
-            throw new Error(data.error || 'Erro ao processar arquivos.');
+            await parseApiJson(response, 'Erro ao processar arquivos.');
         }
         
         // Obtém o nome exato enviado pelo servidor (evita salvar ZIP como PDF ou JPG como ZIP)
@@ -1095,21 +1129,30 @@ async function runUploadAction(action, merge = true) {
 
 /* ================= COMPONENTES GLOBAIS ================= */
 
+let notificationTimer = null;
+
 function showNotification(message, type = 'success') {
     const box = document.getElementById('notification-box');
     const msgEl = document.getElementById('notification-message');
     
     box.className = 'notification-box ' + type;
-    msgEl.innerHTML = message.replace('\n', '<br>');
+    msgEl.textContent = String(message ?? '');
     box.style.display = 'flex';
     
-    // Oculta automaticamente após 6 segundos
-    setTimeout(() => {
+    // Cancela timer anterior e oculta automaticamente após 6 segundos
+    if (notificationTimer) {
+        clearTimeout(notificationTimer);
+    }
+    notificationTimer = setTimeout(() => {
         hideNotification();
     }, 6000);
 }
 
 function hideNotification() {
+    if (notificationTimer) {
+        clearTimeout(notificationTimer);
+        notificationTimer = null;
+    }
     document.getElementById('notification-box').style.display = 'none';
 }
 
@@ -1164,7 +1207,7 @@ async function loadVisualThumbnails(mode, filename, tempFilename = '') {
     
     try {
         const folderPath = mode === 'local' ? document.getElementById('folder-path').value.trim() : '';
-        const res = await fetch('/api/pdf-pages', {
+        const res = await apiFetch('/api/pdf-pages', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1174,8 +1217,7 @@ async function loadVisualThumbnails(mode, filename, tempFilename = '') {
             })
         });
         
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Erro ao obter páginas.');
+        const data = await parseApiJson(res, 'Erro ao obter páginas.');
         
         totalDocPages = data.pages;
         grid.innerHTML = '';
@@ -1186,13 +1228,12 @@ async function loadVisualThumbnails(mode, filename, tempFilename = '') {
             card.dataset.index = i;
             
             const img = document.createElement('img');
-            const queryParams = new URLSearchParams({
+            img.src = buildApiMediaUrl('/api/pdf-thumbnail', {
                 folder_path: folderPath,
                 filename: filename,
                 temp_filename: tempFilename,
                 page: i
             });
-            img.src = `/api/pdf-thumbnail?${queryParams.toString()}`;
             img.loading = 'lazy';
             
             const pageBadge = document.createElement('div');
@@ -1306,12 +1347,11 @@ async function handleTempUpload(file) {
         const formData = new FormData();
         formData.append('file', file);
         
-        const res = await fetch('/api/upload-temp', {
+        const res = await apiFetch('/api/upload-temp', {
             method: 'POST',
             body: formData
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Erro ao carregar arquivo no servidor.');
+        const data = await parseApiJson(res, 'Erro ao carregar arquivo no servidor.');
         
         uploadedFiles = [{ name: file.name, size: file.size, temp_filename: data.temp_filename }];
         renderUploadedFiles();
@@ -1369,18 +1409,16 @@ function updateZoomModalView() {
     
     if (currentZoomArrayType === 'local') {
         if (ext === 'pdf') {
-            const queryParams = new URLSearchParams({ folder_path: folderPath, filename: file.name, page: currentZoomPage, t: thumbnailCacheBuster });
-            imgSrc = `/api/pdf-thumbnail?${queryParams.toString()}`;
+            imgSrc = buildApiMediaUrl('/api/pdf-thumbnail', { folder_path: folderPath, filename: file.name, page: currentZoomPage, t: thumbnailCacheBuster });
         } else if (['jpg', 'jpeg', 'png'].includes(ext)) {
-            const queryParams = new URLSearchParams({ folder_path: folderPath, filename: file.name, t: thumbnailCacheBuster });
-            imgSrc = `/api/local-image?${queryParams.toString()}`;
+            imgSrc = buildApiMediaUrl('/api/local-image', { folder_path: folderPath, filename: file.name, t: thumbnailCacheBuster });
         }
     } else {
         if (file.status === 'completed') {
             if (ext === 'pdf') {
-                imgSrc = `/api/pdf-thumbnail?temp_filename=${file.temp_filename}&page=${currentZoomPage}&t=${thumbnailCacheBuster}`;
+                imgSrc = buildApiMediaUrl('/api/pdf-thumbnail', { temp_filename: file.temp_filename, page: currentZoomPage, t: thumbnailCacheBuster });
             } else if (['jpg', 'jpeg', 'png'].includes(ext)) {
-                imgSrc = URL.createObjectURL(file.raw_file);
+                imgSrc = getUploadedImageUrl(file);
             }
         }
     }
@@ -1416,7 +1454,7 @@ async function saveCurrentRotation() {
     const folderPath = document.getElementById('folder-path').value.trim();
 
     try {
-        const res = await fetch('/api/rotate-page', {
+        const res = await apiFetch('/api/rotate-page', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1427,8 +1465,7 @@ async function saveCurrentRotation() {
                 rotation: rotDelta
             })
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Erro ao salvar rotação.');
+        const data = await parseApiJson(res, 'Erro ao salvar rotação.');
 
         currentZoomRotation = 0;
         thumbnailCacheBuster = Date.now();
@@ -1547,12 +1584,15 @@ function removeLocalFile(index) {
 
 function removeUploadedFile(index) {
     const removed = uploadedFiles[index];
-    if (removed && removed.temp_filename) {
-        fetch('/api/cleanup-temp', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ temp_filenames: [removed.temp_filename] })
-        }).catch(() => {});
+    if (removed) {
+        revokeUploadedImageUrl(removed);
+        if (removed.temp_filename) {
+            apiFetch('/api/cleanup-temp', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ temp_filenames: [removed.temp_filename] })
+            }).catch(() => {});
+        }
     }
     uploadedFiles.splice(index, 1);
     renderUploadedFiles();
@@ -1723,14 +1763,13 @@ function scheduleCompressEstimate(mode) {
         const controller = new AbortController();
         compressEstimateControllers[mode] = controller;
         try {
-            const res = await fetch('/api/estimate-compress', {
+            const res = await apiFetch('/api/estimate-compress', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload),
                 signal: controller.signal
             });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.error || 'Erro ao calcular.');
+            const data = await parseApiJson(res, 'Erro ao calcular.');
             compressEstimateCache.set(cacheKey, data);
             renderCompressPreviewData(mode, data);
         } catch (err) {

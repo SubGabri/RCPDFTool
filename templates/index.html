@@ -3,13 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="rcpdf-token" content="{{ api_token }}">
     <title>RCPDFTool - Utilitário de PDF Offline</title>
     <link rel="icon" type="image/x-icon" href="/static/favicon.ico">
     <link rel="shortcut icon" type="image/x-icon" href="/static/favicon.ico">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/style.css?v=11">
+    <link rel="stylesheet" href="/static/style.css?v=12">
 </head>
 <body>
 
@@ -198,10 +199,10 @@
     <div class="app-container">
         <header class="app-header">
             <div class="logo">
-                <img src="/static/icon.png" alt="RC Despachante Logo" class="logo-img" style="height: 38px; width: auto; object-fit: contain;">
+                <img src="/static/icon.png" alt="RCPDFTool Logo" class="logo-img" style="height: 38px; width: auto; object-fit: contain;">
                 <h1>RC<span>PDF</span>Tool</h1>
             </div>
-            <p class="tagline">Processamento interno de PDFs — RC Despachante. 100% offline e seguro.</p>
+            <p class="tagline">Processamento local de PDFs — rápido, privado e 100% offline.</p>
         </header>
 
         <!-- Mode Toggle -->
@@ -870,7 +871,7 @@
         </footer>
     </div>
 
-    <script src="/static/main.js?v=10"></script>
+    <script src="/static/main.js?v=11"></script>
     <script>
         const CHANGELOG_VERSION = '2026-12-16-v2';
         (function initChangelogDot() {

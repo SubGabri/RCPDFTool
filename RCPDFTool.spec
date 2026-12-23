@@ -7,7 +7,7 @@ a = Analysis(
     binaries=[],
     datas=[('templates', 'templates'), ('static', 'static')],
     hiddenimports=[
-        'waitress',
+        'waitress', 'segno',
         'pystray', 'pystray._win32',
         'PIL', 'PIL.Image', 'PIL.ImageDraw', 'PIL.ImageFont', 'PIL.ImageOps',
         'six', 'openpyxl', 'pdf2docx', 'docx',

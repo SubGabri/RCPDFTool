@@ -20,6 +20,7 @@ from core.config import (
     send_download,
 )
 from core.convert_service import CONVERT_ACTIONS, convert_files
+from core.mobile_bridge import mobile_bridge
 from core.organizer_service import ORGANIZER_MODELS, organize_pdfs
 from core.pdf_service import batch_merge_pdfs, compress_pdfs, merge_pdfs, split_pdf
 from core.security import safe_join, sanitize_filename
@@ -34,6 +35,63 @@ def _remove_files_quietly(paths):
                 os.remove(p)
         except Exception:
             pass
+
+
+def _deliver_upload_outputs(output_pairs, zip_dl_name, action_label, report_payload=None):
+    """
+    Entrega os arquivos gerados conforme delivery_mode:
+    - 'download' (padrão): envia arquivo único ou ZIP para download no dispositivo.
+    - 'save_pc': salva direto na pasta autorizada no PC (Modo Scanner Móvel) e retorna JSON.
+    - 'both': salva no PC e também envia o download para o dispositivo.
+    """
+    delivery_mode = request.form.get('delivery_mode', 'download').strip().lower()
+    if delivery_mode not in ('download', 'save_pc', 'both'):
+        delivery_mode = 'download'
+
+    saved_names = []
+    dest_dir = ''
+    if delivery_mode in ('save_pc', 'both'):
+        if mobile_bridge.can_save_to_pc():
+            saved_names, dest_dir = mobile_bridge.save_files_to_pc(output_pairs, action_label=action_label)
+        else:
+            if delivery_mode == 'save_pc':
+                return jsonify({'error': 'O salvamento direto no PC não está habilitado no computador.'}), 403
+            delivery_mode = 'download'
+
+    if delivery_mode == 'save_pc':
+        folder_label = os.path.basename(dest_dir) if dest_dir else 'PC'
+        resp_body = {
+            'saved_to_pc': True,
+            'saved_files': saved_names,
+            'folder_name': folder_label,
+            'message': f'{len(saved_names)} arquivo(s) salvo(s) direto no PC ({folder_label})!',
+        }
+        if report_payload is not None:
+            resp_body['report'] = report_payload
+        return jsonify(resp_body)
+
+    if len(output_pairs) == 1:
+        src_path, dl_name = output_pairs[0]
+        final_path = make_unique_upload_path(dl_name, sanitize_filename)
+        os.replace(src_path, final_path)
+        resp = send_download(final_path, dl_name)
+    else:
+        zip_path = make_unique_upload_path(zip_dl_name, sanitize_filename)
+        create_zip_from_files([p for p, _ in output_pairs], zip_path)
+        resp = send_download(zip_path, zip_dl_name)
+
+    exposed = ['Content-Disposition', 'X-Download-Filename']
+    if report_payload is not None:
+        resp.headers['X-Organize-Report'] = quote(json.dumps(report_payload, ensure_ascii=False))
+        exposed.append('X-Organize-Report')
+    if saved_names:
+        resp.headers['X-Saved-To-PC'] = quote(json.dumps({
+            'saved_files': saved_names,
+            'folder_name': os.path.basename(dest_dir) if dest_dir else 'PC',
+        }, ensure_ascii=False))
+        exposed.append('X-Saved-To-PC')
+    resp.headers['Access-Control-Expose-Headers'] = ', '.join(exposed)
+    return resp
 
 
 def _extract_upload_inputs(allow_multi_file_field=False):
@@ -183,25 +241,23 @@ def upload_action():
                         return jsonify({'error': 'Nenhum arquivo foi gerado na mesclagem em lote.'}), 400
 
                     _remove_files_quietly(temp_paths)
-                    if len(generated) == 1:
-                        dl_name = os.path.basename(generated[0])
-                        final_single = make_unique_upload_path(dl_name, sanitize_filename)
-                        os.replace(generated[0], final_single)
-                        return send_download(final_single, dl_name)
-
-                    output_zip = make_unique_upload_path('mesclados.zip', sanitize_filename)
-                    create_zip_from_files(generated, output_zip)
-                    return send_download(output_zip, 'mesclados.zip')
+                    pairs = [(p, os.path.basename(p)) for p in generated]
+                    return _deliver_upload_outputs(pairs, 'mesclados.zip', action_label='Mesclar em Lote')
                 finally:
                     shutil.rmtree(batch_dir, ignore_errors=True)
 
             output_name = sanitize_filename(request.form.get('output_name', 'mesclado.pdf'), fallback='mesclado.pdf')
             if not output_name.lower().endswith('.pdf'):
                 output_name += '.pdf'
-            output_path = make_unique_upload_path(output_name, sanitize_filename)
-            merge_pdfs(temp_paths, output_path)
-            _remove_files_quietly(temp_paths)
-            return send_download(output_path, output_name)
+            work_dir = os.path.join(UPLOAD_FOLDER, f'merge_{uuid.uuid4().hex[:8]}')
+            os.makedirs(work_dir, exist_ok=True)
+            try:
+                output_path = safe_join(work_dir, output_name)
+                merge_pdfs(temp_paths, output_path)
+                _remove_files_quietly(temp_paths)
+                return _deliver_upload_outputs([(output_path, output_name)], 'mesclados.zip', action_label='Mesclar')
+            finally:
+                shutil.rmtree(work_dir, ignore_errors=True)
 
         if not os.path.isfile(temp_paths[0]):
             return jsonify({'error': 'Arquivo original não encontrado. Envie o arquivo novamente.'}), 404
@@ -225,17 +281,10 @@ def upload_action():
                     return jsonify({'error': 'Nenhum arquivo convertido.'}), 400
 
                 _remove_files_quietly(temp_paths)
-                if len(generated) == 1:
-                    dl_name = os.path.basename(generated[0])
-                    final_path = make_unique_upload_path(dl_name, sanitize_filename)
-                    os.replace(generated[0], final_path)
-                    return send_download(final_path, dl_name)
-
                 first_base = sanitize_filename(os.path.splitext(original_filenames[0])[0], fallback='arquivos') if original_filenames else 'arquivos'
                 zip_dl_name = f'{first_base}_imagens.zip' if (action == 'pdf_to_jpg' and len(temp_paths) == 1) else 'arquivos_convertidos.zip'
-                output_zip = make_unique_upload_path(zip_dl_name, sanitize_filename)
-                create_zip_from_files(generated, output_zip)
-                return send_download(output_zip, zip_dl_name)
+                pairs = [(p, os.path.basename(p)) for p in generated]
+                return _deliver_upload_outputs(pairs, zip_dl_name, action_label=f'Converter ({action})')
             finally:
                 shutil.rmtree(work_dir, ignore_errors=True)
 
@@ -253,15 +302,8 @@ def upload_action():
                     return jsonify({'error': 'Nenhum arquivo compactado.'}), 400
 
                 _remove_files_quietly(temp_paths)
-                if len(results) == 1:
-                    dl_name = results[0]['out_name']
-                    final_path = make_unique_upload_path(dl_name, sanitize_filename)
-                    os.replace(results[0]['path'], final_path)
-                    return send_download(final_path, dl_name)
-
-                zip_path = make_unique_upload_path('compactados.zip', sanitize_filename)
-                create_zip_from_files([r['path'] for r in results], zip_path)
-                return send_download(zip_path, 'compactados.zip')
+                pairs = [(r['path'], r['out_name']) for r in results]
+                return _deliver_upload_outputs(pairs, 'compactados.zip', action_label='Compactar')
             finally:
                 shutil.rmtree(work_dir, ignore_errors=True)
 
@@ -271,10 +313,15 @@ def upload_action():
                 return jsonify({'error': 'Intervalo de páginas é obrigatório.'}), 400
             orig_name = original_filenames[0] if original_filenames else 'arquivo.pdf'
             out_name = sanitize_filename(f'dividido_{orig_name}', fallback='dividido.pdf')
-            output_path = make_unique_upload_path(out_name, sanitize_filename)
-            split_pdf(temp_paths[0], ranges_str, output_path)
-            _remove_files_quietly(temp_paths)
-            return send_download(output_path, out_name)
+            work_dir = os.path.join(UPLOAD_FOLDER, f'split_{uuid.uuid4().hex[:8]}')
+            os.makedirs(work_dir, exist_ok=True)
+            try:
+                output_path = safe_join(work_dir, out_name)
+                split_pdf(temp_paths[0], ranges_str, output_path)
+                _remove_files_quietly(temp_paths)
+                return _deliver_upload_outputs([(output_path, out_name)], 'dividido.zip', action_label='Dividir')
+            finally:
+                shutil.rmtree(work_dir, ignore_errors=True)
 
         if action == 'organize':
             model = request.form.get('model', 'chassi').strip().lower()
@@ -334,21 +381,13 @@ def upload_action():
                     }), 400
 
                 _remove_files_quietly(temp_paths)
-
-                if len(generated) == 1:
-                    dl_name = os.path.basename(generated[0])
-                    final_path = make_unique_upload_path(dl_name, sanitize_filename)
-                    os.replace(generated[0], final_path)
-                    resp = send_download(final_path, dl_name)
-                else:
-                    zip_dl_name = f"renomeados_{model}.zip"
-                    zip_path = make_unique_upload_path(zip_dl_name, sanitize_filename)
-                    create_zip_from_files(generated, zip_path)
-                    resp = send_download(zip_path, zip_dl_name)
-
-                resp.headers['X-Organize-Report'] = quote(json.dumps(summary_payload, ensure_ascii=False))
-                resp.headers['Access-Control-Expose-Headers'] = 'Content-Disposition, X-Download-Filename, X-Organize-Report'
-                return resp
+                pairs = [(p, os.path.basename(p)) for p in generated]
+                return _deliver_upload_outputs(
+                    pairs,
+                    f'renomeados_{model}.zip',
+                    action_label=f"Renomear ({report['model_label']})",
+                    report_payload=summary_payload,
+                )
             finally:
                 shutil.rmtree(work_dir, ignore_errors=True)
 

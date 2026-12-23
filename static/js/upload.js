@@ -26,6 +26,7 @@ function handleDrop(e) {
 
 function handleFileSelect(e) {
     addUploadedFiles(Array.from(e.target.files));
+    e.target.value = '';
 }
 
 function toggleUploadBatchMerge() {
@@ -324,6 +325,7 @@ async function runUploadAction(action, merge = true) {
     const formData = new FormData();
     formData.append('action', action);
     formData.append('merge_output', merge ? 'true' : 'false');
+    formData.append('delivery_mode', typeof getMobileDeliveryMode === 'function' ? getMobileDeliveryMode() : 'download');
 
     uploadedFiles.forEach(f => {
         formData.append('temp_filenames', f.temp_filename);
@@ -418,10 +420,36 @@ async function runUploadAction(action, merge = true) {
             await parseApiJson(response, 'Erro ao processar arquivos.');
         }
 
+        const ctOk = response.headers.get('Content-Type') || '';
+        if (ctOk.includes('application/json')) {
+            const jsonData = await response.json();
+            if (action === 'organize' && jsonData.report) {
+                renderOrganizeReport('upload', jsonData.report);
+            }
+            if (jsonData.saved_to_pc) {
+                const fileList = (jsonData.saved_files || []).join(', ');
+                showNotification(`💻 ${jsonData.message}${fileList ? '\n' + fileList : ''}`, 'success', 8000);
+                clearUploadFiles(false);
+                return;
+            }
+            showNotification(jsonData.message || 'Operação concluída!', 'success');
+            clearUploadFiles(false);
+            return;
+        }
+
         const reportHeader = response.headers.get('X-Organize-Report');
         if (action === 'organize' && reportHeader) {
             try {
                 renderOrganizeReport('upload', JSON.parse(decodeURIComponent(reportHeader)));
+            } catch { /* ignore */ }
+        }
+
+        let savedToPcNote = '';
+        const savedHeader = response.headers.get('X-Saved-To-PC');
+        if (savedHeader) {
+            try {
+                const savedInfo = JSON.parse(decodeURIComponent(savedHeader));
+                savedToPcNote = `\n💻 Também salvo no PC (${savedInfo.folder_name}): ${(savedInfo.saved_files || []).join(', ')}`;
             } catch { /* ignore */ }
         }
 
@@ -456,7 +484,7 @@ async function runUploadAction(action, merge = true) {
         a.remove();
         window.URL.revokeObjectURL(url);
 
-        showNotification('Operação concluída com sucesso! Download iniciado.', 'success');
+        showNotification(`Operação concluída com sucesso! Download iniciado.${savedToPcNote}`, 'success', savedToPcNote ? 8000 : 6000);
         clearUploadFiles(false);
     } catch (err) {
         showNotification(err.message, 'error');

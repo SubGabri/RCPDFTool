@@ -16,7 +16,8 @@ if sys.stderr is None:
     sys.stderr = open(os.devnull, 'w', encoding='utf-8')
 
 from core.config import MAX_UPLOAD_BYTES, cleanup_temp_folder, logger
-from core.security import API_TOKEN, enforce_local_api_security
+from core.mobile_bridge import mobile_bridge
+from core.security import API_TOKEN, enforce_local_api_security, is_local_request
 from core.windows_system import (
     REG_NAME,
     build_tray_icon,
@@ -47,7 +48,23 @@ def create_app():
 
     @flask_app.route('/')
     def index():
-        return render_template('index.html', api_token=API_TOKEN)
+        if not is_local_request():
+            return (
+                '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8">'
+                '<meta name="viewport" content="width=device-width, initial-scale=1.0">'
+                '<title>RCPDFTool</title></head><body style="font-family:sans-serif;background:#0b1120;'
+                'color:#e2e8f0;display:flex;align-items:center;justify-content:center;min-height:100vh;'
+                'text-align:center;padding:1.5rem;"><div><h2>📱 Use o QR Code do Modo Celular</h2>'
+                '<p style="color:#94a3b8;">Escaneie o QR Code exibido no botão <strong>📱 Celular</strong> do RCPDFTool no computador.</p>'
+                '</div></body></html>'
+            ), 403
+        return render_template(
+            'index.html',
+            api_token=API_TOKEN,
+            mobile_mode=False,
+            mobile_save_enabled=False,
+            mobile_receive_folder_name='',
+        )
 
     register_blueprints(flask_app)
     return flask_app
@@ -115,6 +132,7 @@ def main():
         try:
             tray.run()
         finally:
+            mobile_bridge.stop()
             if _WSGI_SERVER is not None:
                 try:
                     _WSGI_SERVER.close()

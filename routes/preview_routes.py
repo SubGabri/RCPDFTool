@@ -3,7 +3,7 @@
 import io
 import os
 
-from flask import Blueprint, jsonify, request, send_file
+from flask import Blueprint, g, jsonify, request, send_file
 
 from core.config import UPLOAD_FOLDER, logger
 from core.pdf_service import (
@@ -19,6 +19,12 @@ preview_bp = Blueprint('preview', __name__)
 
 
 def _resolve_target_file(folder_path='', filename='', temp_filename=''):
+    if getattr(g, 'auth_scope', 'local') == 'mobile':
+        if folder_path or filename:
+            raise PermissionError('Acesso a pastas do computador não é permitido no Modo Celular.')
+        if temp_filename:
+            return safe_join(UPLOAD_FOLDER, temp_filename)
+        return None
     if temp_filename:
         return safe_join(UPLOAD_FOLDER, temp_filename)
     if folder_path and filename:
@@ -30,6 +36,8 @@ def _resolve_target_file(folder_path='', filename='', temp_filename=''):
 def estimate_compress():
     data = request.json or {}
     mode = data.get('mode', 'local')
+    if getattr(g, 'auth_scope', 'local') == 'mobile' and mode != 'upload':
+        return jsonify({'error': 'Acesso a pastas do computador não é permitido no Modo Celular.'}), 403
     paths = []
 
     try:
@@ -82,6 +90,8 @@ def pdf_pages():
         with open_pdf_checked(file_path) as doc:
             total_pages = len(doc)
         return jsonify({'pages': total_pages})
+    except PermissionError as e:
+        return jsonify({'error': str(e)}), 403
     except ValueError as e:
         return jsonify({'error': str(e)}), 400
     except Exception as e:
@@ -117,6 +127,8 @@ def pdf_thumbnail():
         resp.headers['ETag'] = etag
         resp.headers['Cache-Control'] = 'private, max-age=3600'
         return resp
+    except PermissionError as e:
+        return str(e), 403
     except ValueError as e:
         return str(e), 400
     except Exception as e:
@@ -144,6 +156,8 @@ def rotate_page():
 
         msg = rotate_file_page(file_path, page_idx, rotation_delta)
         return jsonify({'message': msg})
+    except PermissionError as e:
+        return jsonify({'error': str(e)}), 403
     except ValueError as e:
         return jsonify({'error': str(e)}), 400
     except Exception as e:

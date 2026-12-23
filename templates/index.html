@@ -4,15 +4,18 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="rcpdf-token" content="{{ api_token }}">
+    <meta name="theme-color" content="#6366f1">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <link rel="manifest" href="/manifest.json">
     <title>RCPDFTool - Utilitário de PDF Offline</title>
     <link rel="icon" type="image/x-icon" href="/static/favicon.ico">
     <link rel="shortcut icon" type="image/x-icon" href="/static/favicon.ico">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/style.css?v=15">
+    <link rel="stylesheet" href="/static/style.css?v=16">
 </head>
-<body>
+<body class="{{ 'is-mobile-mode' if mobile_mode else '' }}" data-mobile-mode="{{ 'true' if mobile_mode else 'false' }}" data-mobile-save-enabled="{{ 'true' if mobile_save_enabled else 'false' }}">
 
     <!-- Help Button (fixed top-left) -->
     <button id="help-btn" class="help-fab" onclick="toggleHelp()" title="Ajuda">
@@ -27,6 +30,78 @@
         <span id="changelog-dot" class="changelog-dot"></span>
     </button>
 
+    {% if not mobile_mode %}
+    <!-- Mobile Access / QR Code Button -->
+    <button id="mobile-fab" class="mobile-fab" onclick="toggleMobileModal()" title="Acessar pelo celular via Wi-Fi (QR Code)">
+        <span>📱 Celular</span>
+        <span id="mobile-live-dot" class="mobile-live-dot"></span>
+    </button>
+
+    <!-- Mobile Access Modal -->
+    <div id="mobile-modal" class="help-modal-overlay" onclick="closeMobileModalOnBackdrop(event)">
+        <div class="help-modal-card glass">
+            <div class="help-modal-header">
+                <div class="help-modal-title">
+                    <span style="font-size: 1.35rem;">📱</span>
+                    <h2>Modo Celular &amp; Scanner sem Fio</h2>
+                </div>
+                <button class="help-close-btn" onclick="toggleMobileModal()">&times;</button>
+            </div>
+            <div class="help-modal-body">
+                <div class="mobile-toggle-card">
+                    <div>
+                        <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
+                            <strong>Acesso na Rede Wi-Fi Local</strong>
+                            <span id="mobile-status-badge" class="mobile-status-badge offline">DESLIGADO</span>
+                        </div>
+                        <p class="mobile-toggle-desc">Use o celular como scanner móvel (câmera ➔ PDF, compactar, mesclar e renomear por Chassi/Placa) 100% dentro da sua rede Wi-Fi. O celular nunca tem acesso às pastas do PC.</p>
+                    </div>
+                    <label class="switch-toggle">
+                        <input type="checkbox" id="mobile-enable-toggle" onchange="toggleMobileServer(this)">
+                        <span class="switch-slider"></span>
+                    </label>
+                </div>
+
+                <div id="mobile-qr-section" class="mobile-qr-section" style="display: none;">
+                    <div class="mobile-qr-frame">
+                        <img id="mobile-qr-img" src="" alt="QR Code Modo Celular">
+                    </div>
+                    <div class="mobile-qr-info">
+                        <strong>Aponte a câmera do celular para o QR Code</strong>
+                        <p>O celular e o computador precisam estar na mesma rede Wi-Fi/local. Na 1ª vez, permita o acesso no Firewall do Windows.</p>
+                        <div class="mobile-url-row">
+                            <input type="text" id="mobile-lan-url" readonly>
+                            <button type="button" class="text-btn" onclick="copyMobileUrl()">📋 Copiar</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mobile-receive-box">
+                    <div class="mobile-receive-header">
+                        <label class="mobile-checkbox-label">
+                            <input type="checkbox" id="mobile-allow-save-pc" class="custom-checkbox" checked onchange="saveMobileConfig()">
+                            <span>Permitir salvar arquivos do celular direto em uma pasta do PC</span>
+                        </label>
+                    </div>
+                    <div class="mobile-folder-row">
+                        <input type="text" id="mobile-receive-folder" placeholder="Pasta de recebimento no PC..." onchange="saveMobileConfig()">
+                        <button type="button" class="browse-btn" style="padding: 0.65rem 1rem;" onclick="browseMobileReceiveFolder()">📁 Procurar...</button>
+                        <button type="button" class="text-btn" onclick="openMobileReceiveFolder()">📂 Abrir</button>
+                    </div>
+                </div>
+
+                <div class="mobile-recent-box">
+                    <div class="mobile-recent-header">
+                        <strong>📥 Recebidos do Celular nesta sessão</strong>
+                        <button type="button" class="text-btn" onclick="refreshMobileStatus()">🔄 Atualizar</button>
+                    </div>
+                    <div id="mobile-recent-list" class="mobile-recent-list"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
     <!-- Changelog Modal -->
     <div id="changelog-modal" class="help-modal-overlay" onclick="closeChangelogOnBackdrop(event)">
         <div class="help-modal-card glass">
@@ -39,6 +114,13 @@
             </div>
             <div class="help-modal-body">
                 <div class="changelog-list">
+                    <div class="changelog-item">
+                        <span class="changelog-item-icon">📱</span>
+                        <div class="changelog-item-content">
+                            <strong>Novo: Modo Celular &amp; Scanner sem Fio (QR Code)</strong>
+                            <p>Ative o botão <strong>📱 Celular</strong> no topo para escanear documentos pela câmera do celular na mesma rede Wi-Fi — podendo <strong>baixar no celular</strong> ou <strong>salvar o PDF pronto direto em uma pasta do PC</strong>, mantendo 100% de privacidade offline.</p>
+                        </div>
+                    </div>
                     <div class="changelog-item">
                         <span class="changelog-item-icon">🏷️</span>
                         <div class="changelog-item-content">
@@ -660,6 +742,33 @@
                     </div>
 
                     <div id="upload-files-workspace">
+                        {% if mobile_mode %}
+                        <div class="mobile-scanner-bar">
+                            <button type="button" class="mobile-camera-btn" onclick="triggerCameraScanner()">
+                                📷 Tirar Foto (Scanner ➔ PDF)
+                            </button>
+                            <input type="file" id="camera-input" accept="image/*" capture="environment" multiple style="display: none;" onchange="handleCameraCapture(event)">
+                            {% if mobile_save_enabled %}
+                            <div class="mobile-delivery-bar">
+                                <span class="mobile-delivery-label">Destino do resultado:</span>
+                                <div class="mobile-delivery-options">
+                                    <label class="delivery-pill">
+                                        <input type="radio" name="mobile-delivery-mode" value="download" checked>
+                                        <span>📥 Celular</span>
+                                    </label>
+                                    <label class="delivery-pill">
+                                        <input type="radio" name="mobile-delivery-mode" value="save_pc">
+                                        <span>💻 Salvar no PC ({{ mobile_receive_folder_name }})</span>
+                                    </label>
+                                    <label class="delivery-pill">
+                                        <input type="radio" name="mobile-delivery-mode" value="both">
+                                        <span>📲 Os dois</span>
+                                    </label>
+                                </div>
+                            </div>
+                            {% endif %}
+                        </div>
+                        {% endif %}
                         <div id="drop-zone" class="drop-zone" ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDrop(event)" onclick="triggerFileInput()">
                         <div class="drop-zone-content">
                             <svg viewBox="0 0 24 24" width="60" height="60" class="upload-cloud-icon">
@@ -1009,12 +1118,13 @@
         </footer>
     </div>
 
-    <script src="/static/js/api.js?v=14"></script>
-    <script src="/static/js/state.js?v=14"></script>
-    <script src="/static/js/organize.js?v=14"></script>
-    <script src="/static/js/local.js?v=14"></script>
-    <script src="/static/js/upload.js?v=14"></script>
-    <script src="/static/js/preview.js?v=14"></script>
+    <script src="/static/js/api.js?v=15"></script>
+    <script src="/static/js/state.js?v=15"></script>
+    <script src="/static/js/organize.js?v=15"></script>
+    <script src="/static/js/local.js?v=15"></script>
+    <script src="/static/js/upload.js?v=15"></script>
+    <script src="/static/js/preview.js?v=15"></script>
+    <script src="/static/js/mobile.js?v=15"></script>
     
     <!-- Zoom Modal Overlay -->
     <div id="zoom-modal" class="zoom-modal-overlay" onclick="closeZoomModal()">

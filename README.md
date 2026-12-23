@@ -4,7 +4,7 @@
 ![Flask](https://img.shields.io/badge/Flask-3.1-000000?style=flat-square&logo=flask&logoColor=white)
 ![Waitress](https://img.shields.io/badge/Waitress-WSGI-4B5563?style=flat-square)
 ![PyMuPDF](https://img.shields.io/badge/PyMuPDF-fitz-10B981?style=flat-square)
-![Tests](https://img.shields.io/badge/pytest-26%20passed-22C55E?style=flat-square&logo=pytest&logoColor=white)
+![Tests](https://img.shields.io/badge/pytest-30%20passed-22C55E?style=flat-square&logo=pytest&logoColor=white)
 ![Platform](https://img.shields.io/badge/Platform-Windows-0078D6?style=flat-square&logo=windows&logoColor=white)
 [![Release](https://img.shields.io/github/v/release/SubGabri/RCPDFTool?style=flat-square&color=6366F1&label=Download)](https://github.com/SubGabri/RCPDFTool/releases/latest)
 ![License](https://img.shields.io/badge/License-MIT-F59E0B?style=flat-square)
@@ -35,6 +35,7 @@ O **RCPDFTool** é uma aplicação desktop com interface web moderna para manipu
 - **⚡ Alta Performance em Lotes**: listagem paralela com `os.scandir` + `ThreadPoolExecutor`, cache LRU de miniaturas com `ETag` (`304 Not Modified`), fila de upload com concorrência controlada e reutilização de instância COM (`DispatchEx`) em conversões de Word/Excel em lote.
 - **📊 Prévia Real de Compactação**: calcula o tamanho final exato e o percentual de redução nos 3 níveis (**Alta**, **Recomendada** e **Baixa**) antes de executar a compactação, com amostragem inteligente para lotes grandes e cancelamento cooperativo.
 - **🖥️ Experiência Desktop Completa**: executável único empacotado com PyInstaller, ícone na **Bandeja do Sistema (System Tray)**, opção **Iniciar com o Windows**, seletor nativo de pastas e proteção contra múltiplas instâncias.
+- **📱 Modo Celular & Scanner sem Fio (Wi-Fi + QR Code)**: ativável sob demanda pelo botão `📱 Celular` no PC, gera um QR Code offline com token efêmero de sessão para usar o celular na mesma rede Wi-Fi como **Scanner Móvel** (`📷 Tirar Foto ➔ PDF`), com isolamento total de segurança (sem acesso ao disco local) e opção de salvar os PDFs gerados **no celular, direto em uma pasta do PC ou nos dois**.
 
 ---
 
@@ -48,6 +49,7 @@ O **RCPDFTool** é uma aplicação desktop com interface web moderna para manipu
 | **Suíte de Conversão** | `JPG/PNG ➔ PDF` (único arquivo ou separado), `PDF ➔ JPG`, `Word ➔ PDF` (COM + fallback Python), `PDF ➔ Word` (`pdf2docx` + fallback), `Excel ➔ PDF` (COM + fallback Python sem exigir impressora) e `PDF ➔ Excel` (extração de tabelas por aba). |
 | **Renomear / Agrupar Inteligente** | Motor extensível para alto volume **Por Chassi (VIN 17 dígitos)** e **Por Placa (Antiga / Mercosul)** com leitura espacial, **OCR nativo do Windows (WinRT)** com rotação automática (`0°/90°/270°`), vínculo cruzado (Placa/Chassi/RENAVAM), anexos fixos opcionais e relatório detalhado na tela. |
 | **Visualização & UX** | Grade de cards ou Modo Lista, **Modal de Zoom** com navegação por teclado/scroll, **Rotação Permanente** salva direto no arquivo e **Download Inteligente** (1 arquivo baixa no formato final; 2+ arquivos agrupam automaticamente em `.zip`). |
+| **Modo Celular & Scanner** | Acesso sob demanda via Wi-Fi local com **QR Code offline** e token efêmero, captura direta pela câmera do celular (`📷 Tirar Foto ➔ PDF`), layout responsivo instalável como **PWA** e entrega configurável (**Baixar no celular**, **Salvar direto no PC** em pasta autorizada ou **Os dois**). |
 
 ---
 
@@ -56,8 +58,11 @@ O **RCPDFTool** é uma aplicação desktop com interface web moderna para manipu
 ```mermaid
 flowchart LR
     UI["Interface Web (HTML5 / CSS3 / JS Modular)"] -->|Fetch + X-RCPDF-Token| WSGI["Waitress WSGI (127.0.0.1:5000)"]
+    Phone["Celular na mesma Wi-Fi (QR Code / PWA)"] -->|Token Efêmero Restrito| MobileWSGI["Waitress LAN sob demanda (0.0.0.0:5001+)"]
     WSGI --> Routes["Blueprints Flask (routes/)"]
-    Routes --> Security["Segurança & Path Safety (core/security.py)"]
+    MobileWSGI --> Routes
+    Routes --> Security["Segurança & Isolamento de Escopo (core/security.py)"]
+    Routes --> Mobile["Ponte Mobile & QR Code (core/mobile_bridge.py)"]
     Routes --> PDF["Motor PDF & Cache LRU (core/pdf_service.py)"]
     Routes --> Conv["Conversões COM + Fallbacks (core/convert_service.py)"]
     Routes --> Org["Organizador Inteligente + OCR WinRT (core/organizer_service.py)"]
@@ -69,21 +74,23 @@ RCPDFTool/
 ├── app.py                      # Entrypoint: factory Flask, Waitress WSGI e System Tray
 ├── core/
 │   ├── config.py               # Configurações, diretórios temporários, ZIP e logging rotativo
-│   ├── security.py             # Token CSRF de sessão, validação de Origin e safe_join/sanitize
+│   ├── security.py             # Token CSRF de sessão, isolamento mobile, Origin e safe_join/sanitize
+│   ├── mobile_bridge.py        # Servidor Waitress LAN sob demanda, QR Code SVG (segno) e recebimento no PC
 │   ├── pdf_service.py          # Merge, batch merge, compress, split, rotate, estimativa e cache LRU
 │   ├── convert_service.py      # Conversões de imagem/Word/Excel/PDF + batch COM e fallbacks
 │   ├── organizer_service.py    # Renomeação/agrupamento extensível (Chassi, Placa, OCR WinRT e vínculo cruzado)
 │   └── windows_system.py       # Diálogo nativo de pasta/arquivos, Explorer, WinReg e ícone de bandeja
 ├── routes/
 │   ├── local_routes.py         # Blueprint de Pasta Local (Lote)
-│   ├── upload_routes.py        # Blueprint de Arrastar Arquivos (Rápido)
-│   └── preview_routes.py       # Blueprint de miniaturas, páginas, rotação e prévia de compactação
+│   ├── upload_routes.py        # Blueprint de Arrastar Arquivos (Rápido) e entrega mobile/PC
+│   ├── preview_routes.py       # Blueprint de miniaturas, páginas, rotação e prévia de compactação
+│   └── mobile_routes.py        # Blueprint do Modo Celular (/mobile, /manifest.json, toggle e config)
 ├── static/
-│   ├── js/                     # Frontend modular (api, state, organize, local, upload, preview)
-│   └── style.css               # Design Glassmorphism responsivo em tema escuro
+│   ├── js/                     # Frontend modular (api, state, organize, local, upload, preview, mobile)
+│   └── style.css               # Design Glassmorphism responsivo em tema escuro + modo mobile
 ├── templates/
-│   └── index.html              # Interface principal + modais de Ajuda, Novidades e Zoom
-├── tests/                      # Suíte automatizada com pytest (segurança, serviços e API HTTP)
+│   └── index.html              # Interface principal + modais de Ajuda, Novidades, Zoom e Celular (QR Code)
+├── tests/                      # Suíte automatizada com pytest (segurança, serviços, mobile e API HTTP)
 ├── requirements.txt            # Dependências de runtime
 ├── requirements-dev.txt        # Dependências de desenvolvimento/testes
 └── RCPDFTool.spec              # Configuração otimizada de build PyInstaller
@@ -141,8 +148,8 @@ O executável final é gerado em `dist/RCPDFTool.exe`.
 
 ## 💻 Stack Tecnológica
 
-- **Backend**: Python 3.13, Flask, Waitress (WSGI), PyMuPDF (`fitz`), Pillow, openpyxl, pdf2docx, python-docx, pywin32 (`win32com`), pystray, tkinter/winreg.
-- **Frontend**: HTML5, CSS3 (Glassmorphism), JavaScript modular (Vanilla ES6+ sem bundler).
+- **Backend**: Python 3.13, Flask, Waitress (WSGI), PyMuPDF (`fitz`), Pillow, segno (QR Code offline), openpyxl, pdf2docx, python-docx, pywin32 (`win32com`), pystray, tkinter/winreg.
+- **Frontend**: HTML5, CSS3 (Glassmorphism responsivo + PWA Manifest), JavaScript modular (Vanilla ES6+ sem bundler).
 - **Qualidade & Empacotamento**: Pytest, Logging rotativo (`%LOCALAPPDATA%\RCPDFTool\app.log`), PyInstaller.
 
 ---

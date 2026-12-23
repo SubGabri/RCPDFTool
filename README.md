@@ -9,7 +9,7 @@
 [![Release](https://img.shields.io/github/v/release/SubGabri/RCPDFTool?style=flat-square&color=6366F1&label=Download)](https://github.com/SubGabri/RCPDFTool/releases/latest)
 ![License](https://img.shields.io/badge/License-MIT-F59E0B?style=flat-square)
 
-> **Desenvolvido por Gabriel Messias**
+> **Desenvolvido por [Gabriel Messias](https://www.linkedin.com/in/gabriel-messias-928882290/)** · [LinkedIn](https://www.linkedin.com/in/gabriel-messias-928882290/) · [WhatsApp](https://wa.me/5511954361547?text=Ol%C3%A1%20Gabriel!%20Conheci%20o%20seu%20projeto%20RCPDFTool%20e%20gostaria%20de%20conversar.)
 
 O **RCPDFTool** é uma aplicação desktop com interface web moderna para manipulação, visualização e conversão de documentos PDF **100% offline e local**. Projetado para equipes e profissionais que processam grandes volumes de documentos sensíveis diariamente, ele elimina uploads para servidores externos (garantindo privacidade e conformidade com a **LGPD**), oferece processamento instantâneo em disco e pode ser distribuído como executável portátil único (`.exe`).
 
@@ -144,6 +144,15 @@ O executável final é gerado em `dist/RCPDFTool.exe`.
 - **Backend**: Python 3.13, Flask, Waitress (WSGI), PyMuPDF (`fitz`), Pillow, openpyxl, pdf2docx, python-docx, pywin32 (`win32com`), pystray, tkinter/winreg.
 - **Frontend**: HTML5, CSS3 (Glassmorphism), JavaScript modular (Vanilla ES6+ sem bundler).
 - **Qualidade & Empacotamento**: Pytest, Logging rotativo (`%LOCALAPPDATA%\RCPDFTool\app.log`), PyInstaller.
+
+---
+
+## 👤 Autor e Contato
+
+**Gabriel Messias**
+
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-Conectar-0A66C2?style=flat-square&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/gabriel-messias-928882290/)
+[![WhatsApp](https://img.shields.io/badge/WhatsApp-Entrar%20em%20contato-25D366?style=flat-square&logo=whatsapp&logoColor=white)](https://wa.me/5511954361547?text=Ol%C3%A1%20Gabriel!%20Conheci%20o%20seu%20projeto%20RCPDFTool%20e%20gostaria%20de%20conversar.)
 
 ---
 

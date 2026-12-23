@@ -807,6 +807,68 @@ body {
     font-size: 0.85rem;
 }
 
+.developer-credit {
+    margin-top: 0.5rem;
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    font-weight: 500;
+}
+
+.developer-name {
+    background: linear-gradient(135deg, var(--primary) 0%, var(--accent-purple) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.developer-name:hover {
+    filter: brightness(1.15);
+}
+
+.footer-social-links {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.6rem;
+}
+
+.footer-link {
+    display: inline-flex;
+    align-items: center;
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 0.24rem 0.7rem;
+    border-radius: 999px;
+    color: var(--text-secondary);
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--glass-border);
+    text-decoration: none;
+    transition: all 0.2s ease;
+}
+
+.footer-link:hover {
+    color: #fff;
+    transform: translateY(-1px);
+}
+
+.footer-link-linkedin:hover {
+    background: rgba(10, 102, 194, 0.28);
+    border-color: rgba(10, 102, 194, 0.65);
+}
+
+.footer-link-whatsapp:hover {
+    background: rgba(37, 211, 102, 0.22);
+    border-color: rgba(37, 211, 102, 0.6);
+}
+
+.footer-link-github:hover {
+    background: rgba(148, 163, 184, 0.22);
+    border-color: rgba(148, 163, 184, 0.55);
+}
+
 /* Scrollbar styling */
 ::-webkit-scrollbar {
     width: 8px;

@@ -3,7 +3,9 @@
 import html as html_escape
 import io
 import os
+import re
 import uuid
+from datetime import datetime
 
 import fitz  # PyMuPDF
 
@@ -387,6 +389,16 @@ def convert_pdf_to_excel(input_path, output_path):
         raise Exception('Erro ao extrair PDF para Excel: ' + str(e))
 
 
+_CAMERA_GENERIC_NAME_RE = re.compile(r'^(?:\d{10,}|image|photo|img|camera)$', re.IGNORECASE)
+
+
+def _friendly_image_base_name(orig_name, fallback='scanner'):
+    base = sanitize_filename(os.path.splitext(orig_name)[0], fallback=fallback)
+    if _CAMERA_GENERIC_NAME_RE.match(base):
+        return f"scanner_{datetime.now().strftime('%d-%m_%Hh%M')}"
+    return base
+
+
 def resolve_output_filename(user_output_name, default_base_name, target_ext, default_placeholders):
     """Retorna o nome do arquivo de saída sanitizado quando apenas 1 arquivo está sendo convertido."""
     safe_base = sanitize_filename(default_base_name, fallback='arquivo')
@@ -433,12 +445,13 @@ def convert_files(action, file_items, output_dir, user_output_name='', merge_out
         return [dest for _, dest in pairs]
 
     if action == 'jpg_to_pdf' and merge_output:
-        first_base = sanitize_filename(os.path.splitext(valid_items[0][1])[0], fallback='imagens_convertidas')
+        first_base = _friendly_image_base_name(valid_items[0][1], fallback='imagens_convertidas')
+        multi_default = f"scanner_{datetime.now().strftime('%d-%m_%Hh%M')}" if _CAMERA_GENERIC_NAME_RE.match(sanitize_filename(os.path.splitext(valid_items[0][1])[0], fallback='')) else 'imagens_convertidas'
         out_fname = resolve_output_filename(
             user_output_name,
-            first_base if single_input else 'imagens_convertidas',
+            first_base if single_input else multi_default,
             '.pdf',
-            ['imagem_convertida.pdf'] if single_input else [],
+            ['imagem_convertida.pdf'] if single_input else ['imagem_convertida.pdf'],
         )
         dest_path = safe_join(output_dir, out_fname)
         convert_images_to_single_pdf([p for p, _ in valid_items], dest_path)
@@ -447,7 +460,8 @@ def convert_files(action, file_items, output_dir, user_output_name='', merge_out
     for in_path, orig_name in valid_items:
         base_name = sanitize_filename(os.path.splitext(orig_name)[0], fallback='arquivo')
         if action == 'jpg_to_pdf':
-            out_fname = resolve_output_filename(user_output_name, base_name, '.pdf', ['imagem_convertida.pdf']) if single_input else f'{base_name}.pdf'
+            img_base = _friendly_image_base_name(orig_name, fallback='scanner')
+            out_fname = resolve_output_filename(user_output_name, img_base, '.pdf', ['imagem_convertida.pdf']) if single_input else f'{img_base}.pdf'
             dest_path = safe_join(output_dir, out_fname)
             convert_jpg_to_pdf(in_path, dest_path)
             generated_files.append(dest_path)

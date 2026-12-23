@@ -93,7 +93,10 @@
                 <div class="mobile-recent-box">
                     <div class="mobile-recent-header">
                         <strong>📥 Recebidos do Celular nesta sessão</strong>
-                        <button type="button" class="text-btn" onclick="refreshMobileStatus()">🔄 Atualizar</button>
+                        <div style="display: flex; gap: 0.75rem; align-items: center;">
+                            <button type="button" class="text-btn" onclick="refreshMobileStatus()">🔄 Atualizar</button>
+                            <button type="button" class="text-btn danger" onclick="clearMobileRecent()">🗑️ Limpar</button>
+                        </div>
                     </div>
                     <div id="mobile-recent-list" class="mobile-recent-list"></div>
                 </div>
@@ -118,7 +121,7 @@
                         <span class="changelog-item-icon">📱</span>
                         <div class="changelog-item-content">
                             <strong>Novo: Modo Celular &amp; Scanner sem Fio (QR Code)</strong>
-                            <p>Ative o botão <strong>📱 Celular</strong> no topo para escanear documentos pela câmera do celular na mesma rede Wi-Fi — podendo <strong>baixar no celular</strong> ou <strong>salvar o PDF pronto direto em uma pasta do PC</strong>, mantendo 100% de privacidade offline.</p>
+                            <p>Ative o botão <strong>📱 Celular</strong> no canto inferior direito para escanear documentos pela câmera do celular na mesma rede Wi-Fi — podendo <strong>baixar no celular</strong> ou <strong>salvar o PDF pronto direto em uma pasta do PC</strong>, mantendo 100% de privacidade offline.</p>
                         </div>
                     </div>
                     <div class="changelog-item">
@@ -1124,7 +1127,7 @@
     <script src="/static/js/local.js?v=15"></script>
     <script src="/static/js/upload.js?v=15"></script>
     <script src="/static/js/preview.js?v=15"></script>
-    <script src="/static/js/mobile.js?v=15"></script>
+    <script src="/static/js/mobile.js?v=16"></script>
     
     <!-- Zoom Modal Overlay -->
     <div id="zoom-modal" class="zoom-modal-overlay" onclick="closeZoomModal()">

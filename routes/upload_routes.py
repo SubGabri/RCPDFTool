@@ -27,6 +27,15 @@ from core.security import safe_join, sanitize_filename
 
 upload_bp = Blueprint('upload', __name__)
 
+CONVERT_ACTION_LABELS = {
+    'jpg_to_pdf': 'Foto ➔ PDF',
+    'pdf_to_jpg': 'PDF ➔ JPG',
+    'docx_to_pdf': 'Word ➔ PDF',
+    'pdf_to_docx': 'PDF ➔ Word',
+    'xlsx_to_pdf': 'Excel ➔ PDF',
+    'pdf_to_excel': 'PDF ➔ Excel',
+}
+
 
 def _remove_files_quietly(paths):
     for p in paths:
@@ -284,7 +293,8 @@ def upload_action():
                 first_base = sanitize_filename(os.path.splitext(original_filenames[0])[0], fallback='arquivos') if original_filenames else 'arquivos'
                 zip_dl_name = f'{first_base}_imagens.zip' if (action == 'pdf_to_jpg' and len(temp_paths) == 1) else 'arquivos_convertidos.zip'
                 pairs = [(p, os.path.basename(p)) for p in generated]
-                return _deliver_upload_outputs(pairs, zip_dl_name, action_label=f'Converter ({action})')
+                action_label = CONVERT_ACTION_LABELS.get(action, f'Converter ({action})')
+                return _deliver_upload_outputs(pairs, zip_dl_name, action_label=action_label)
             finally:
                 shutil.rmtree(work_dir, ignore_errors=True)
 

@@ -221,7 +221,35 @@ def test_mobile_scanner_delivery_save_pc_both_and_disabled(client, auth_headers,
     saved_hdr = json.loads(unquote(res_both.headers['X-Saved-To-PC']))
     assert saved_hdr['saved_files'] == ['comprovante_ambos.pdf']
 
-    # 4) Se o PC desabilitar salvamento direto, save_pc retorna 403
+    # 4) Foto de câmera com nome numérico gigante recebe nome limpo (scanner_...) e rótulo amigável
+    t_cam = _upload_photo('17980486473693264074345250402370.png')
+    res_cam = client.post(
+        '/api/upload-action',
+        data={
+            'action': 'jpg_to_pdf',
+            'temp_filenames': t_cam,
+            'original_filenames': '17980486473693264074345250402370.png',
+            'output_name': 'imagem_convertida.pdf',
+            'merge_output': 'true',
+            'delivery_mode': 'save_pc',
+        },
+        headers=mobile_headers,
+        environ_base=remote_env,
+    )
+    assert res_cam.status_code == 200
+    cam_saved = res_cam.get_json()['saved_files'][0]
+    assert cam_saved.startswith('scanner_') and cam_saved.endswith('.pdf')
+
+    status_after_cam = client.get('/api/mobile/status', headers=auth_headers).get_json()
+    assert status_after_cam['recent_received'][0]['action'] == 'Foto ➔ PDF'
+
+    # Limpar histórico bloqueado para mobile e liberado para desktop local
+    assert client.post('/api/mobile/clear-recent', headers=mobile_headers, environ_base=remote_env).status_code == 403
+    clr = client.post('/api/mobile/clear-recent', headers=auth_headers)
+    assert clr.status_code == 200
+    assert clr.get_json()['recent_received'] == []
+
+    # 5) Se o PC desabilitar salvamento direto, save_pc retorna 403
     client.post('/api/mobile/config', json={'allow_save_to_pc': False}, headers=auth_headers)
     t4 = _upload_photo('bloqueado.png')
     res_blocked = client.post(

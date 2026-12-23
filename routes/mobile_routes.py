@@ -98,3 +98,10 @@ def mobile_config():
     except Exception as e:
         logger.exception('Erro ao atualizar configuração mobile')
         return jsonify({'error': str(e)}), 500
+
+
+@mobile_bp.route('/api/mobile/clear-recent', methods=['POST'])
+def mobile_clear_recent():
+    if not is_local_request():
+        return jsonify({'error': 'Acesso restrito ao computador local.'}), 403
+    return jsonify(mobile_bridge.clear_recent())

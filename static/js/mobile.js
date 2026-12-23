@@ -22,9 +22,26 @@ function triggerCameraScanner() {
 }
 
 function handleCameraCapture(e) {
-    const files = Array.from(e.target.files || []);
-    if (files.length > 0) {
-        addUploadedFiles(files);
+    const rawFiles = Array.from(e.target.files || []);
+    if (rawFiles.length > 0) {
+        const now = new Date();
+        const pad = n => String(n).padStart(2, '0');
+        const stamp = `${pad(now.getDate())}-${pad(now.getMonth() + 1)}_${pad(now.getHours())}h${pad(now.getMinutes())}`;
+        const normalized = rawFiles.map((file, idx) => {
+            const dotIdx = file.name.lastIndexOf('.');
+            const base = dotIdx > 0 ? file.name.slice(0, dotIdx) : file.name;
+            const ext = dotIdx > 0 ? file.name.slice(dotIdx) : '.jpg';
+            if (/^(\d{10,}|image|photo|img|camera)$/i.test(base)) {
+                const suffix = rawFiles.length > 1 ? `_${idx + 1}` : '';
+                try {
+                    return new File([file], `scanner_${stamp}${suffix}${ext}`, { type: file.type || 'image/jpeg' });
+                } catch {
+                    return file;
+                }
+            }
+            return file;
+        });
+        addUploadedFiles(normalized);
     }
     e.target.value = '';
 }
@@ -125,6 +142,18 @@ async function refreshMobileStatus(silent = false) {
         renderMobileStatus(data);
     } catch (err) {
         if (!silent) showNotification(err.message, 'error');
+    }
+}
+
+async function clearMobileRecent() {
+    if (IS_MOBILE_MODE) return;
+    try {
+        const res = await apiFetch('/api/mobile/clear-recent', { method: 'POST' });
+        const data = await parseApiJson(res, 'Erro ao limpar histórico.');
+        renderMobileStatus(data);
+        showNotification('Histórico da sessão limpo (os arquivos continuam salvos na pasta).', 'success');
+    } catch (err) {
+        showNotification(err.message, 'error');
     }
 }
 

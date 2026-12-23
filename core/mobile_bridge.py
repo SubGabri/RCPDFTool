@@ -168,6 +168,11 @@ class MobileBridge:
 
         return saved_names, dest_dir
 
+    def clear_recent(self):
+        with self._lock:
+            self._recent.clear()
+            return self._status_unlocked()
+
     def get_status(self):
         with self._lock:
             return self._status_unlocked()

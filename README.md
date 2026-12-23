@@ -7,6 +7,7 @@
 ![Tests](https://img.shields.io/badge/pytest-25%20passed-22C55E?style=flat-square&logo=pytest&logoColor=white)
 ![Platform](https://img.shields.io/badge/Platform-Windows-0078D6?style=flat-square&logo=windows&logoColor=white)
 [![Release](https://img.shields.io/github/v/release/SubGabri/RCPDFTool?style=flat-square&color=6366F1&label=Download)](https://github.com/SubGabri/RCPDFTool/releases/latest)
+![License](https://img.shields.io/badge/License-MIT-F59E0B?style=flat-square)
 
 > **Desenvolvido por Gabriel Messias**
 
@@ -18,14 +19,13 @@ O **RCPDFTool** é uma aplicação desktop com interface web moderna para manipu
 
 ## 🖼️ Telas da Aplicação
 
-| Compactação com Prévia de Tamanho Real | Divisão Visual por Miniaturas |
+| Renomear / Agrupar Inteligente (Chassi, Placa & OCR) | Compactação com Prévia de Tamanho Real |
 | :---: | :---: |
-| ![Compactação com Prévia Real](docs/screenshots/02_compactar.png) | ![Divisão por Miniaturas](docs/screenshots/03_dividir.png) |
+| ![Renomear e Agrupar Inteligente](docs/screenshots/05_renomear_agrupar.png) | ![Compactação com Prévia Real](docs/screenshots/02_compactar.png) |
 
-<p align="center">
-  <strong>Suíte de Conversão Offline (6 Ferramentas)</strong><br/>
-  <img src="docs/screenshots/04_converter.png" alt="Suíte de Conversão" width="760"/>
-</p>
+| Divisão Visual por Miniaturas | Suíte de Conversão Offline (6 Ferramentas) |
+| :---: | :---: |
+| ![Divisão por Miniaturas](docs/screenshots/03_dividir.png) | ![Suíte de Conversão](docs/screenshots/04_converter.png) |
 
 ---
 
@@ -144,3 +144,9 @@ O executável final é gerado em `dist/RCPDFTool.exe`.
 - **Backend**: Python 3.13, Flask, Waitress (WSGI), PyMuPDF (`fitz`), Pillow, openpyxl, pdf2docx, python-docx, pywin32 (`win32com`), pystray, tkinter/winreg.
 - **Frontend**: HTML5, CSS3 (Glassmorphism), JavaScript modular (Vanilla ES6+ sem bundler).
 - **Qualidade & Empacotamento**: Pytest, Logging rotativo (`%LOCALAPPDATA%\RCPDFTool\app.log`), PyInstaller.
+
+---
+
+## 📝 Licença
+
+Distribuído sob a licença **MIT**. Consulte o arquivo [LICENSE](LICENSE) para mais detalhes.

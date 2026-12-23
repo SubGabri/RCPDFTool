@@ -142,16 +142,17 @@ function _buildUploadCardElement(file, index) {
     actionsDiv.className = 'file-card-actions';
 
     const ext = file.name.split('.').pop().toLowerCase();
+    const isImageFile = ['jpg', 'jpeg', 'png'].includes(ext);
     let imgSrc = '';
     if (file.status === 'completed') {
         if (ext === 'pdf') {
             imgSrc = buildApiMediaUrl('/api/pdf-thumbnail', { temp_filename: file.temp_filename, page: 0, t: thumbnailCacheBuster });
-        } else if (['jpg', 'jpeg', 'png'].includes(ext)) {
-            imgSrc = getUploadedImageUrl(file);
+        } else if (isImageFile) {
+            imgSrc = getUploadedThumbUrl(file);
         }
     }
 
-    if (imgSrc) {
+    if (file.status === 'completed' && (ext === 'pdf' || isImageFile)) {
         const zoomBtn = document.createElement('button');
         zoomBtn.className = 'btn-card-action btn-zoom';
         zoomBtn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/><path d="M12 10h-2v2H9v-2H7V9h2V7h1v2h2v1z"/></svg>';
@@ -184,9 +185,18 @@ function _buildUploadCardElement(file, index) {
     } else if (imgSrc) {
         const img = document.createElement('img');
         img.src = imgSrc;
-        img.loading = 'lazy';
+        if (uploadedFiles.length > 24) img.loading = 'lazy';
         img.decoding = 'async';
         previewDiv.appendChild(img);
+    } else if (isImageFile) {
+        previewDiv.innerHTML = '<div class="small-spinner"></div>';
+        getUploadedThumbUrl(file, (thumbUrl) => {
+            previewDiv.innerHTML = '';
+            const img = document.createElement('img');
+            img.src = thumbUrl;
+            img.decoding = 'async';
+            previewDiv.appendChild(img);
+        });
     } else {
         const badge = document.createElement('div');
         badge.className = 'placeholder-badge';

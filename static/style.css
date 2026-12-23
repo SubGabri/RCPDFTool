@@ -2594,9 +2594,91 @@ body.is-mobile-mode #mode-local-container {
     color: #fff;
 }
 
+/* Otimizações de fluidez e scroll 60fps no celular (remove blurs pesados de GPU) */
+body.is-mobile-mode {
+    background:
+        radial-gradient(circle at 15% 5%, rgba(99, 102, 241, 0.18), transparent 45%),
+        radial-gradient(circle at 85% 90%, rgba(168, 85, 247, 0.16), transparent 45%),
+        var(--bg-primary);
+    touch-action: pan-y;
+}
+
+body.is-mobile-mode .background-decor,
+body.is-mobile-mode .glow-orb {
+    display: none !important;
+    animation: none !important;
+}
+
+body.is-mobile-mode .glass,
+body.is-mobile-mode .glass-dark,
+body.is-mobile-mode .loader-overlay,
+body.is-mobile-mode .notification-box,
+body.is-mobile-mode .help-fab,
+body.is-mobile-mode .changelog-fab,
+body.is-mobile-mode .mobile-fab,
+body.is-mobile-mode .help-modal-overlay,
+body.is-mobile-mode .zoom-modal-overlay,
+body.is-mobile-mode .zoom-toolbar {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+body.is-mobile-mode .glass {
+    background: rgba(18, 20, 34, 0.94);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
+}
+
+body.is-mobile-mode .glass-dark,
+body.is-mobile-mode .help-fab,
+body.is-mobile-mode .changelog-fab,
+body.is-mobile-mode .notification-box,
+body.is-mobile-mode .zoom-toolbar {
+    background: rgba(15, 20, 34, 0.96);
+}
+
+body.is-mobile-mode .file-card {
+    contain: layout style;
+}
+
 /* Responsividade aprimorada para telas de celular */
 @media (max-width: 768px) {
+    body {
+        background:
+            radial-gradient(circle at 15% 5%, rgba(99, 102, 241, 0.18), transparent 45%),
+            radial-gradient(circle at 85% 90%, rgba(168, 85, 247, 0.16), transparent 45%),
+            var(--bg-primary);
+    }
+
+    .background-decor,
+    .glow-orb {
+        display: none !important;
+        animation: none !important;
+    }
+
+    .glass,
+    .glass-dark,
+    .loader-overlay,
+    .notification-box,
+    .help-fab,
+    .changelog-fab,
+    .mobile-fab,
+    .help-modal-overlay,
+    .zoom-modal-overlay,
+    .zoom-toolbar {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+    }
+
+    .glass {
+        background: rgba(18, 20, 34, 0.94);
+    }
+
+    .file-card {
+        contain: layout style;
+    }
+
     .app-container {
+        margin: 0 auto;
         padding: 4.5rem 0.85rem 2rem;
     }
 

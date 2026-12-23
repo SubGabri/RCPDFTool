@@ -39,10 +39,71 @@ function getUploadedImageUrl(fileObj) {
     return fileObj.objectUrl;
 }
 
+function getUploadedThumbUrl(fileObj, onReady) {
+    if (!fileObj || !fileObj.raw_file) return '';
+    if (fileObj.thumbUrl) return fileObj.thumbUrl;
+
+    // Para imagens leves (< 350 KB), usa direto sem reamostrar
+    if (fileObj.raw_file.size < 350 * 1024) {
+        return getUploadedImageUrl(fileObj);
+    }
+
+    if (!fileObj._thumbPending) {
+        fileObj._thumbPending = true;
+        fileObj._thumbCallbacks = [];
+        const rawUrl = URL.createObjectURL(fileObj.raw_file);
+        const probe = new Image();
+        probe.onload = () => {
+            try {
+                const maxSide = 280;
+                const scale = Math.min(1, maxSide / Math.max(probe.naturalWidth || 1, probe.naturalHeight || 1));
+                const w = Math.max(1, Math.round(probe.naturalWidth * scale));
+                const h = Math.max(1, Math.round(probe.naturalHeight * scale));
+                const canvas = document.createElement('canvas');
+                canvas.width = w;
+                canvas.height = h;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(probe, 0, 0, w, h);
+                canvas.toBlob((blob) => {
+                    URL.revokeObjectURL(rawUrl);
+                    fileObj._thumbPending = false;
+                    const finalUrl = blob ? URL.createObjectURL(blob) : getUploadedImageUrl(fileObj);
+                    if (blob) fileObj.thumbUrl = finalUrl;
+                    (fileObj._thumbCallbacks || []).forEach(cb => cb(finalUrl));
+                    fileObj._thumbCallbacks = [];
+                }, 'image/jpeg', 0.72);
+            } catch {
+                URL.revokeObjectURL(rawUrl);
+                fileObj._thumbPending = false;
+                const fallback = getUploadedImageUrl(fileObj);
+                (fileObj._thumbCallbacks || []).forEach(cb => cb(fallback));
+                fileObj._thumbCallbacks = [];
+            }
+        };
+        probe.onerror = () => {
+            URL.revokeObjectURL(rawUrl);
+            fileObj._thumbPending = false;
+            const fallback = getUploadedImageUrl(fileObj);
+            (fileObj._thumbCallbacks || []).forEach(cb => cb(fallback));
+            fileObj._thumbCallbacks = [];
+        };
+        probe.src = rawUrl;
+    }
+
+    if (typeof onReady === 'function') {
+        fileObj._thumbCallbacks.push(onReady);
+    }
+    return '';
+}
+
 function revokeUploadedImageUrl(fileObj) {
     if (fileObj && fileObj.objectUrl) {
         URL.revokeObjectURL(fileObj.objectUrl);
         fileObj.objectUrl = '';
+    }
+    if (fileObj && fileObj.thumbUrl) {
+        URL.revokeObjectURL(fileObj.thumbUrl);
+        fileObj.thumbUrl = '';
     }
 }
 

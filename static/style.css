@@ -830,18 +830,17 @@ body {
     display: flex;
     align-items: center;
     justify-content: center;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    margin-top: 0.6rem;
+    gap: 0.55rem;
+    margin-top: 0.65rem;
 }
 
-.footer-link {
+.footer-icon-btn {
     display: inline-flex;
     align-items: center;
-    font-size: 0.75rem;
-    font-weight: 600;
-    padding: 0.24rem 0.7rem;
-    border-radius: 999px;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
     color: var(--text-secondary);
     background: rgba(255, 255, 255, 0.04);
     border: 1px solid var(--glass-border);
@@ -849,24 +848,27 @@ body {
     transition: all 0.2s ease;
 }
 
-.footer-link:hover {
+.footer-icon-btn:hover {
     color: #fff;
-    transform: translateY(-1px);
+    transform: translateY(-2px);
 }
 
 .footer-link-linkedin:hover {
-    background: rgba(10, 102, 194, 0.28);
-    border-color: rgba(10, 102, 194, 0.65);
+    background: rgba(10, 102, 194, 0.35);
+    border-color: rgba(10, 102, 194, 0.75);
+    box-shadow: 0 4px 12px rgba(10, 102, 194, 0.35);
 }
 
 .footer-link-whatsapp:hover {
-    background: rgba(37, 211, 102, 0.22);
-    border-color: rgba(37, 211, 102, 0.6);
+    background: rgba(37, 211, 102, 0.28);
+    border-color: rgba(37, 211, 102, 0.7);
+    box-shadow: 0 4px 12px rgba(37, 211, 102, 0.3);
 }
 
 .footer-link-github:hover {
-    background: rgba(148, 163, 184, 0.22);
-    border-color: rgba(148, 163, 184, 0.55);
+    background: rgba(148, 163, 184, 0.25);
+    border-color: rgba(148, 163, 184, 0.6);
+    box-shadow: 0 4px 12px rgba(148, 163, 184, 0.25);
 }
 
 /* Scrollbar styling */

@@ -179,15 +179,15 @@ def upload_action():
                         if p != base_path
                     ]
                     generated = batch_merge_pdfs(base_path, target_items, batch_dir, base_pos=base_pos)
-                    _remove_files_quietly(temp_paths)
+                    if not generated:
+                        return jsonify({'error': 'Nenhum arquivo foi gerado na mesclagem em lote.'}), 400
 
+                    _remove_files_quietly(temp_paths)
                     if len(generated) == 1:
                         dl_name = os.path.basename(generated[0])
                         final_single = make_unique_upload_path(dl_name, sanitize_filename)
                         os.replace(generated[0], final_single)
                         return send_download(final_single, dl_name)
-                    if not generated:
-                        return jsonify({'error': 'Nenhum arquivo foi gerado na mesclagem em lote.'}), 400
 
                     output_zip = make_unique_upload_path('mesclados.zip', sanitize_filename)
                     create_zip_from_files(generated, output_zip)
@@ -221,20 +221,21 @@ def upload_action():
                     user_output_name=request.form.get('output_name', '').strip(),
                     merge_output=(request.form.get('merge_output', 'true') == 'true'),
                 )
-                _remove_files_quietly(temp_paths)
+                if not generated:
+                    return jsonify({'error': 'Nenhum arquivo convertido.'}), 400
 
+                _remove_files_quietly(temp_paths)
                 if len(generated) == 1:
                     dl_name = os.path.basename(generated[0])
                     final_path = make_unique_upload_path(dl_name, sanitize_filename)
                     os.replace(generated[0], final_path)
                     return send_download(final_path, dl_name)
-                if len(generated) > 1:
-                    first_base = sanitize_filename(os.path.splitext(original_filenames[0])[0], fallback='arquivos') if original_filenames else 'arquivos'
-                    zip_dl_name = f'{first_base}_imagens.zip' if (action == 'pdf_to_jpg' and len(temp_paths) == 1) else 'arquivos_convertidos.zip'
-                    output_zip = make_unique_upload_path(zip_dl_name, sanitize_filename)
-                    create_zip_from_files(generated, output_zip)
-                    return send_download(output_zip, zip_dl_name)
-                return jsonify({'error': 'Nenhum arquivo convertido.'}), 400
+
+                first_base = sanitize_filename(os.path.splitext(original_filenames[0])[0], fallback='arquivos') if original_filenames else 'arquivos'
+                zip_dl_name = f'{first_base}_imagens.zip' if (action == 'pdf_to_jpg' and len(temp_paths) == 1) else 'arquivos_convertidos.zip'
+                output_zip = make_unique_upload_path(zip_dl_name, sanitize_filename)
+                create_zip_from_files(generated, output_zip)
+                return send_download(output_zip, zip_dl_name)
             finally:
                 shutil.rmtree(work_dir, ignore_errors=True)
 
@@ -248,18 +249,19 @@ def upload_action():
                     for i, p in enumerate(temp_paths)
                 ]
                 results = compress_pdfs(file_items, work_dir, level=level)
-                _remove_files_quietly(temp_paths)
+                if not results:
+                    return jsonify({'error': 'Nenhum arquivo compactado.'}), 400
 
+                _remove_files_quietly(temp_paths)
                 if len(results) == 1:
                     dl_name = results[0]['out_name']
                     final_path = make_unique_upload_path(dl_name, sanitize_filename)
                     os.replace(results[0]['path'], final_path)
                     return send_download(final_path, dl_name)
-                if len(results) > 1:
-                    zip_path = make_unique_upload_path('compactados.zip', sanitize_filename)
-                    create_zip_from_files([r['path'] for r in results], zip_path)
-                    return send_download(zip_path, 'compactados.zip')
-                return jsonify({'error': 'Nenhum arquivo compactado.'}), 400
+
+                zip_path = make_unique_upload_path('compactados.zip', sanitize_filename)
+                create_zip_from_files([r['path'] for r in results], zip_path)
+                return send_download(zip_path, 'compactados.zip')
             finally:
                 shutil.rmtree(work_dir, ignore_errors=True)
 
@@ -311,7 +313,6 @@ def upload_action():
                     fixed_attachments=fixed_attachments,
                     attachment_pos=attachment_pos,
                 )
-                _remove_files_quietly(temp_paths)
 
                 generated = report['generated_files']
                 summary_payload = {
@@ -331,6 +332,8 @@ def upload_action():
                         'error': f"Nenhum identificador ({report['model_label']}) foi encontrado nos PDFs enviados.",
                         'report': summary_payload,
                     }), 400
+
+                _remove_files_quietly(temp_paths)
 
                 if len(generated) == 1:
                     dl_name = os.path.basename(generated[0])

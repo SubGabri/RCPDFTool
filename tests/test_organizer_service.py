@@ -141,3 +141,32 @@ def test_organize_http_routes_local_and_upload(client, auth_headers, tmp_path):
     assert report_hdr['generated_count'] == 2
     with zipfile.ZipFile(io.BytesIO(res_up.data)) as zf:
         assert set(zf.namelist()) == {'9BD376AJDTYC96387.pdf', '9BWZZZ377VT004251.pdf'}
+
+
+def test_upload_organize_keeps_temp_files_when_first_attempt_finds_nothing(client, auth_headers, tmp_path):
+    """Se a 1ª tentativa (ex.: Por Placa) não achar nada, os arquivos temporários continuam disponíveis para tentar Por Chassi."""
+    p_only_chassi = _make_pdf(tmp_path / '63510.pdf', 'NOTA FISCAL SEM PLACA\nCHASSI: 9BD376AJDTYC96387')
+    with open(p_only_chassi, 'rb') as f:
+        tf = client.post('/api/upload-temp', headers=auth_headers, data={'file': (f, '63510.pdf')}, content_type='multipart/form-data').get_json()['temp_filename']
+
+    # 1ª tentativa: Por Placa -> 400 (não deve apagar o arquivo temporário)
+    r_placa = client.post('/api/upload-action', headers=auth_headers, data={
+        'action': 'organize',
+        'model': 'placa',
+        'operation_mode': 'rename',
+        'temp_filenames': [tf],
+        'original_filenames': ['63510.pdf'],
+    })
+    assert r_placa.status_code == 400
+
+    # 2ª tentativa: muda para Por Chassi sem reenviar -> 200 e baixa o PDF renomeado
+    r_chassi = client.post('/api/upload-action', headers=auth_headers, data={
+        'action': 'organize',
+        'model': 'chassi',
+        'operation_mode': 'rename',
+        'temp_filenames': [tf],
+        'original_filenames': ['63510.pdf'],
+    })
+    assert r_chassi.status_code == 200
+    assert r_chassi.data.startswith(b'%PDF')
+    assert r_chassi.headers.get('X-Download-Filename') == '9BD376AJDTYC96387.pdf'

@@ -4,7 +4,7 @@
 ![Flask](https://img.shields.io/badge/Flask-3.1-000000?style=flat-square&logo=flask&logoColor=white)
 ![Waitress](https://img.shields.io/badge/Waitress-WSGI-4B5563?style=flat-square)
 ![PyMuPDF](https://img.shields.io/badge/PyMuPDF-fitz-10B981?style=flat-square)
-![Tests](https://img.shields.io/badge/pytest-25%20passed-22C55E?style=flat-square&logo=pytest&logoColor=white)
+![Tests](https://img.shields.io/badge/pytest-26%20passed-22C55E?style=flat-square&logo=pytest&logoColor=white)
 ![Platform](https://img.shields.io/badge/Platform-Windows-0078D6?style=flat-square&logo=windows&logoColor=white)
 [![Release](https://img.shields.io/github/v/release/SubGabri/RCPDFTool?style=flat-square&color=6366F1&label=Download)](https://github.com/SubGabri/RCPDFTool/releases/latest)
 ![License](https://img.shields.io/badge/License-MIT-F59E0B?style=flat-square)

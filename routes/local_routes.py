@@ -180,6 +180,8 @@ def local_action():
                 output_dir=output_dir,
                 user_output_name=data.get('output_name', '').strip(),
                 merge_output=bool(data.get('merge_output', True)),
+                scan_mode=str(data.get('scan_mode', 'original')).strip().lower(),
+                auto_crop=bool(data.get('auto_crop', False)),
             )
             if len(generated_files) == 1:
                 return jsonify({'message': 'Arquivo convertido com sucesso!', 'output_file': generated_files[0]})

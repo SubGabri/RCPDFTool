@@ -4,7 +4,7 @@
 ![Flask](https://img.shields.io/badge/Flask-3.1-000000?style=flat-square&logo=flask&logoColor=white)
 ![Waitress](https://img.shields.io/badge/Waitress-WSGI-4B5563?style=flat-square)
 ![PyMuPDF](https://img.shields.io/badge/PyMuPDF-fitz-10B981?style=flat-square)
-![Tests](https://img.shields.io/badge/pytest-30%20passed-22C55E?style=flat-square&logo=pytest&logoColor=white)
+![Tests](https://img.shields.io/badge/pytest-36%20passed-22C55E?style=flat-square&logo=pytest&logoColor=white)
 ![Platform](https://img.shields.io/badge/Platform-Windows-0078D6?style=flat-square&logo=windows&logoColor=white)
 [![Release](https://img.shields.io/github/v/release/SubGabri/RCPDFTool?style=flat-square&color=6366F1&label=Download)](https://github.com/SubGabri/RCPDFTool/releases/latest)
 ![License](https://img.shields.io/badge/License-MIT-F59E0B?style=flat-square)
@@ -35,7 +35,7 @@ O **RCPDFTool** é uma aplicação desktop com interface web moderna para manipu
 - **⚡ Alta Performance em Lotes**: listagem paralela com `os.scandir` + `ThreadPoolExecutor`, cache LRU de miniaturas com `ETag` (`304 Not Modified`), fila de upload com concorrência controlada e reutilização de instância COM (`DispatchEx`) em conversões de Word/Excel em lote.
 - **📊 Prévia Real de Compactação**: calcula o tamanho final exato e o percentual de redução nos 3 níveis (**Alta**, **Recomendada** e **Baixa**) antes de executar a compactação, com amostragem inteligente para lotes grandes e cancelamento cooperativo.
 - **🖥️ Experiência Desktop Completa**: executável único empacotado com PyInstaller, ícone na **Bandeja do Sistema (System Tray)**, opção **Iniciar com o Windows**, seletor nativo de pastas e proteção contra múltiplas instâncias.
-- **📱 Modo Celular & Scanner sem Fio (Wi-Fi + QR Code)**: ativável sob demanda pelo botão `📱 Celular` no PC, gera um QR Code offline com token efêmero de sessão para usar o celular na mesma rede Wi-Fi como **Scanner Móvel** (`📷 Tirar Foto ➔ PDF`), com isolamento total de segurança (sem acesso ao disco local) e opção de salvar os PDFs gerados **no celular, direto em uma pasta do PC ou nos dois**.
+- **📱 Modo Celular & Scanner estilo CamScanner (Wi-Fi + QR Code)**: ativável sob demanda pelo botão `📱 Celular` no PC, gera um QR Code offline com token efêmero de sessão para usar o celular na mesma rede Wi-Fi como **Scanner Móvel** (`📷 Tirar Foto ➔ PDF`), com **recorte e endireitamento automático de perspectiva (4 pontas + trava anti-corte)**, filtros **✨ Magic Color** e **🖨️ Preto e Branco**, isolamento total de segurança e opção de salvar os PDFs **no celular, direto em uma pasta do PC ou nos dois**.
 
 ---
 
@@ -46,10 +46,10 @@ O **RCPDFTool** é uma aplicação desktop com interface web moderna para manipu
 | **Mesclar PDFs** | Mesclagem padrão com reordenação por *drag-and-drop* / A-Z / Z-A e **Mesclagem em Lote** (anexa um PDF base antes ou depois de dezenas de documentos automaticamente). |
 | **Compactar PDFs** | 3 níveis de compressão com **prévia real de tamanho e % de redução** antes de processar. |
 | **Dividir PDFs** | Seleção visual por miniaturas clicáveis (*Selecionar Todas*, *Inverter Seleção*, *Limpar*) ou intervalos manuais (ex.: `1-3, 5, 8-12`). |
-| **Suíte de Conversão** | `JPG/PNG ➔ PDF` (único arquivo ou separado), `PDF ➔ JPG`, `Word ➔ PDF` (COM + fallback Python), `PDF ➔ Word` (`pdf2docx` + fallback), `Excel ➔ PDF` (COM + fallback Python sem exigir impressora) e `PDF ➔ Excel` (extração de tabelas por aba). |
-| **Renomear / Agrupar Inteligente** | Motor extensível para alto volume **Por Chassi (VIN 17 dígitos)** e **Por Placa (Antiga / Mercosul)** com leitura espacial, **OCR nativo do Windows (WinRT)** com rotação automática (`0°/90°/270°`), vínculo cruzado (Placa/Chassi/RENAVAM), anexos fixos opcionais e relatório detalhado na tela. |
+| **Suíte de Conversão** | `JPG/PNG ➔ PDF` (único arquivo ou separado + **Modo Scanner estilo CamScanner**: *Original*, *✨ Magic Color*, *🖨️ P&B* e *✂️ Recorte/endireitamento 4 pontas*), `PDF ➔ JPG`, `Word ➔ PDF` (COM + fallback Python), `PDF ➔ Word` (`pdf2docx` + fallback), `Excel ➔ PDF` (COM + fallback Python sem exigir impressora) e `PDF ➔ Excel` (extração de tabelas por aba). |
+| **Renomear / Agrupar Inteligente** | Motor extensível para alto volume **Por Chassi (VIN 17 dígitos)** e **Por Placa (Antiga / Mercosul)** com leitura espacial de Chassi e Placa, **OCR nativo do Windows (WinRT)** com **2ª passada OpenCV** (remoção de sombra, CLAHE e *deskew*), rotações `0°/90°/270°/180°`, suporte a **PDFs híbridos**, vínculo cruzado (Placa/Chassi/RENAVAM), anexos fixos opcionais e relatório detalhado na tela. |
 | **Visualização & UX** | Grade de cards ou Modo Lista, **Modal de Zoom** com navegação por teclado/scroll, **Rotação Permanente** salva direto no arquivo e **Download Inteligente** (1 arquivo baixa no formato final; 2+ arquivos agrupam automaticamente em `.zip`). |
-| **Modo Celular & Scanner** | Acesso sob demanda via Wi-Fi local com **QR Code offline** e token efêmero, captura direta pela câmera do celular (`📷 Tirar Foto ➔ PDF`), layout responsivo instalável como **PWA** e entrega configurável (**Baixar no celular**, **Salvar direto no PC** em pasta autorizada ou **Os dois**). |
+| **Modo Celular & Scanner** | Acesso sob demanda via Wi-Fi local com **QR Code offline** e token efêmero, captura direta pela câmera do celular (`📷 Tirar Foto ➔ PDF`) com **acabamento estilo CamScanner**, layout responsivo otimizado (60 FPS + PWA) e entrega configurável (**Baixar no celular**, **Salvar direto no PC** em pasta autorizada ou **Os dois**). |
 
 ---
 
@@ -78,7 +78,8 @@ RCPDFTool/
 │   ├── mobile_bridge.py        # Servidor Waitress LAN sob demanda, QR Code SVG (segno) e recebimento no PC
 │   ├── pdf_service.py          # Merge, batch merge, compress, split, rotate, estimativa e cache LRU
 │   ├── convert_service.py      # Conversões de imagem/Word/Excel/PDF + batch COM e fallbacks
-│   ├── organizer_service.py    # Renomeação/agrupamento extensível (Chassi, Placa, OCR WinRT e vínculo cruzado)
+│   ├── scanner_service.py      # Scanner estilo CamScanner (4 pontas, Magic Color, P&B) e pré-processamento OCR
+│   ├── organizer_service.py    # Renomeação/agrupamento extensível (Chassi, Placa, OCR WinRT + 2ª passada OpenCV)
 │   └── windows_system.py       # Diálogo nativo de pasta/arquivos, Explorer, WinReg e ícone de bandeja
 ├── routes/
 │   ├── local_routes.py         # Blueprint de Pasta Local (Lote)
@@ -148,7 +149,7 @@ O executável final é gerado em `dist/RCPDFTool.exe`.
 
 ## 💻 Stack Tecnológica
 
-- **Backend**: Python 3.13, Flask, Waitress (WSGI), PyMuPDF (`fitz`), Pillow, segno (QR Code offline), openpyxl, pdf2docx, python-docx, pywin32 (`win32com`), pystray, tkinter/winreg.
+- **Backend**: Python 3.13, Flask, Waitress (WSGI), PyMuPDF (`fitz`), OpenCV (`cv2`), Pillow, segno (QR Code offline), openpyxl, pdf2docx, python-docx, pywin32 (`win32com`), pystray, tkinter/winreg.
 - **Frontend**: HTML5, CSS3 (Glassmorphism responsivo + PWA Manifest), JavaScript modular (Vanilla ES6+ sem bundler).
 - **Qualidade & Empacotamento**: Pytest, Logging rotativo (`%LOCALAPPDATA%\RCPDFTool\app.log`), PyInstaller.
 

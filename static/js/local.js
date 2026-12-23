@@ -332,9 +332,19 @@ async function runLocalAction(action, merge = true) {
             showNotification('Nome do arquivo de saída é obrigatório.', 'error');
             return;
         }
+        const scanModeEl = document.querySelector('input[name="local-scan-mode"]:checked');
+        const scanMode = scanModeEl ? scanModeEl.value : 'original';
+        const autoCrop = Boolean(document.getElementById('local-scan-autocrop')?.checked);
         payload.output_name = outputName;
         payload.merge_output = merge;
-        showLoader('Convertendo Imagem...', 'Convertendo imagem para documento PDF...');
+        payload.scan_mode = scanMode;
+        payload.auto_crop = autoCrop;
+        showLoader(
+            scanMode !== 'original' || autoCrop ? 'Escaneando Documento...' : 'Convertendo Imagem...',
+            scanMode !== 'original' || autoCrop
+                ? 'Endireitando folha, removendo sombras e gerando PDF estilo scanner...'
+                : 'Convertendo imagem para documento PDF...'
+        );
     } else if (action === 'pdf_to_jpg') {
         showLoader('Convertendo PDF...', 'Renderizando páginas em imagens JPG...');
     } else if (action === 'docx_to_pdf') {

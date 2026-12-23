@@ -13,7 +13,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/static/style.css?v=17">
+    <link rel="stylesheet" href="/static/style.css?v=18">
 </head>
 <body class="{{ 'is-mobile-mode' if mobile_mode else '' }}" data-mobile-mode="{{ 'true' if mobile_mode else 'false' }}" data-mobile-save-enabled="{{ 'true' if mobile_save_enabled else 'false' }}">
 
@@ -120,8 +120,8 @@
                     <div class="changelog-item">
                         <span class="changelog-item-icon">📱</span>
                         <div class="changelog-item-content">
-                            <strong>Novo: Modo Celular &amp; Scanner sem Fio (QR Code)</strong>
-                            <p>Ative o botão <strong>📱 Celular</strong> no canto inferior direito para escanear documentos pela câmera do celular na mesma rede Wi-Fi — podendo <strong>baixar no celular</strong> ou <strong>salvar o PDF pronto direto em uma pasta do PC</strong>, mantendo 100% de privacidade offline.</p>
+                            <strong>Novo: Modo Celular, Scanner estilo CamScanner &amp; OCR Aprimorado</strong>
+                            <p>Ative o botão <strong>📱 Celular</strong> para escanear documentos pela câmera na mesma rede Wi-Fi com <strong>recorte/endireitamento automático (4 pontas)</strong> e filtros <strong>✨ Magic Color</strong> e <strong>🖨️ P&amp;B</strong>, salvando no celular ou direto no PC. O motor OCR agora conta com <strong>2ª passada OpenCV</strong>, rotação <strong>180°</strong>, leitura de <strong>PDFs híbridos</strong> e busca espacial de <strong>Placa</strong>.</p>
                         </div>
                     </div>
                     <div class="changelog-item">
@@ -605,11 +605,32 @@
 
                             <!-- JPG to PDF Parameters -->
                             <div id="params-local-jpg_to_pdf" class="param-panel">
-                                <h4 class="param-title">Converter Imagem para PDF</h4>
+                                <h4 class="param-title">Converter Imagem / Scanner para PDF</h4>
                                 <div class="param-row">
                                     <div class="param-group" style="width: 100%;">
                                         <label for="local-jpg_to_pdf-name">Nome do Arquivo de Saída</label>
                                         <input type="text" id="local-jpg_to_pdf-name" value="imagem_convertida.pdf">
+                                    </div>
+                                    <div class="scanner-options-box">
+                                        <span class="scanner-options-label">📄 Acabamento da Imagem (Modo Scanner estilo CamScanner)</span>
+                                        <div class="scanner-mode-pills">
+                                            <label class="delivery-pill">
+                                                <input type="radio" name="local-scan-mode" value="original" checked>
+                                                <span>📷 Original</span>
+                                            </label>
+                                            <label class="delivery-pill">
+                                                <input type="radio" name="local-scan-mode" value="magic">
+                                                <span>✨ Magic Color</span>
+                                            </label>
+                                            <label class="delivery-pill">
+                                                <input type="radio" name="local-scan-mode" value="bw">
+                                                <span>🖨️ Preto e Branco</span>
+                                            </label>
+                                        </div>
+                                        <label class="mobile-checkbox-label scanner-crop-toggle">
+                                            <input type="checkbox" id="local-scan-autocrop" class="custom-checkbox">
+                                            <span>✂️ Recortar e endireitar folha automaticamente (4 pontas)</span>
+                                        </label>
                                     </div>
                                     <div style="display: flex; gap: 1rem; width: 100%;">
                                         <button class="action-btn" style="flex: 1;" onclick="runLocalAction('jpg_to_pdf', true)">
@@ -986,11 +1007,32 @@
 
                             <!-- Upload JPG to PDF Parameters -->
                             <div id="params-upload-jpg_to_pdf" class="param-panel">
-                                <h4 class="param-title">Converter Imagem para PDF</h4>
+                                <h4 class="param-title">Converter Imagem / Scanner para PDF</h4>
                                 <div class="param-row">
                                     <div class="param-group" style="width: 100%;">
                                         <label for="upload-jpg_to_pdf-name">Nome do Arquivo de Saída</label>
                                         <input type="text" id="upload-jpg_to_pdf-name" value="imagem_convertida.pdf">
+                                    </div>
+                                    <div class="scanner-options-box">
+                                        <span class="scanner-options-label">📄 Acabamento da Imagem (Modo Scanner estilo CamScanner)</span>
+                                        <div class="scanner-mode-pills">
+                                            <label class="delivery-pill">
+                                                <input type="radio" name="upload-scan-mode" value="original" {% if not mobile_mode %}checked{% endif %}>
+                                                <span>📷 Original</span>
+                                            </label>
+                                            <label class="delivery-pill">
+                                                <input type="radio" name="upload-scan-mode" value="magic" {% if mobile_mode %}checked{% endif %}>
+                                                <span>✨ Magic Color</span>
+                                            </label>
+                                            <label class="delivery-pill">
+                                                <input type="radio" name="upload-scan-mode" value="bw">
+                                                <span>🖨️ Preto e Branco</span>
+                                            </label>
+                                        </div>
+                                        <label class="mobile-checkbox-label scanner-crop-toggle">
+                                            <input type="checkbox" id="upload-scan-autocrop" class="custom-checkbox" {% if mobile_mode %}checked{% endif %}>
+                                            <span>✂️ Recortar e endireitar folha automaticamente (4 pontas)</span>
+                                        </label>
                                     </div>
                                     <div style="display: flex; gap: 1rem; width: 100%;">
                                         <button class="action-btn" style="flex: 1;" onclick="runUploadAction('jpg_to_pdf', true)">
@@ -1124,10 +1166,10 @@
     <script src="/static/js/api.js?v=16"></script>
     <script src="/static/js/state.js?v=15"></script>
     <script src="/static/js/organize.js?v=15"></script>
-    <script src="/static/js/local.js?v=15"></script>
-    <script src="/static/js/upload.js?v=16"></script>
+    <script src="/static/js/local.js?v=16"></script>
+    <script src="/static/js/upload.js?v=17"></script>
     <script src="/static/js/preview.js?v=15"></script>
-    <script src="/static/js/mobile.js?v=16"></script>
+    <script src="/static/js/mobile.js?v=17"></script>
     
     <!-- Zoom Modal Overlay -->
     <div id="zoom-modal" class="zoom-modal-overlay" onclick="closeZoomModal()">

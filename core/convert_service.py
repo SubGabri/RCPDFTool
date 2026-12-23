@@ -11,12 +11,29 @@ import fitz  # PyMuPDF
 
 from core.config import UPLOAD_FOLDER, logger
 from core.pdf_service import open_pdf_checked
+from core.scanner_service import SCAN_MODES, process_scanned_image
 from core.security import safe_join, sanitize_filename
 
 CONVERT_ACTIONS = {'jpg_to_pdf', 'pdf_to_jpg', 'docx_to_pdf', 'pdf_to_docx', 'xlsx_to_pdf', 'pdf_to_excel'}
 
 
-def _insert_image_into_pdf(out_pdf, img_path):
+def _insert_image_into_pdf(out_pdf, img_path, scan_mode='original', auto_crop=False):
+    scan_mode = (scan_mode or 'original').strip().lower()
+    if scan_mode not in SCAN_MODES:
+        scan_mode = 'original'
+
+    if scan_mode != 'original' or auto_crop:
+        try:
+            img_bytes, _ = process_scanned_image(img_path, scan_mode=scan_mode, auto_crop=bool(auto_crop))
+            img_doc = fitz.open(stream=img_bytes, filetype='jpeg')
+            with img_doc:
+                pdfbytes = img_doc.convert_to_pdf()
+            with fitz.open('pdf', pdfbytes) as img_pdf:
+                out_pdf.insert_pdf(img_pdf)
+            return
+        except Exception as e:
+            logger.warning('Falha no Modo Scanner para %s (usando modo original): %s', img_path, e)
+
     try:
         from PIL import Image, ImageOps
         with Image.open(img_path) as im:
@@ -41,17 +58,17 @@ def _insert_image_into_pdf(out_pdf, img_path):
         out_pdf.insert_pdf(img_pdf)
 
 
-def convert_jpg_to_pdf(input_path, output_path):
+def convert_jpg_to_pdf(input_path, output_path, scan_mode='original', auto_crop=False):
     with fitz.open() as doc:
-        _insert_image_into_pdf(doc, input_path)
+        _insert_image_into_pdf(doc, input_path, scan_mode=scan_mode, auto_crop=auto_crop)
         doc.save(output_path, garbage=4, deflate=True)
 
 
-def convert_images_to_single_pdf(input_paths, output_path):
+def convert_images_to_single_pdf(input_paths, output_path, scan_mode='original', auto_crop=False):
     with fitz.open() as out_pdf:
         for p in input_paths:
             if os.path.exists(p):
-                _insert_image_into_pdf(out_pdf, p)
+                _insert_image_into_pdf(out_pdf, p, scan_mode=scan_mode, auto_crop=auto_crop)
         out_pdf.save(output_path, garbage=4, deflate=True)
 
 
@@ -413,7 +430,7 @@ def resolve_output_filename(user_output_name, default_base_name, target_ext, def
     return raw
 
 
-def convert_files(action, file_items, output_dir, user_output_name='', merge_output=True):
+def convert_files(action, file_items, output_dir, user_output_name='', merge_output=True, scan_mode='original', auto_crop=False):
     """
     Orquestrador unificado de conversões usado tanto no Modo Local quanto no Modo Upload.
     file_items: lista de tuplas (input_path, original_name).
@@ -454,7 +471,7 @@ def convert_files(action, file_items, output_dir, user_output_name='', merge_out
             ['imagem_convertida.pdf'] if single_input else ['imagem_convertida.pdf'],
         )
         dest_path = safe_join(output_dir, out_fname)
-        convert_images_to_single_pdf([p for p, _ in valid_items], dest_path)
+        convert_images_to_single_pdf([p for p, _ in valid_items], dest_path, scan_mode=scan_mode, auto_crop=auto_crop)
         return [dest_path]
 
     for in_path, orig_name in valid_items:
@@ -463,7 +480,7 @@ def convert_files(action, file_items, output_dir, user_output_name='', merge_out
             img_base = _friendly_image_base_name(orig_name, fallback='scanner')
             out_fname = resolve_output_filename(user_output_name, img_base, '.pdf', ['imagem_convertida.pdf']) if single_input else f'{img_base}.pdf'
             dest_path = safe_join(output_dir, out_fname)
-            convert_jpg_to_pdf(in_path, dest_path)
+            convert_jpg_to_pdf(in_path, dest_path, scan_mode=scan_mode, auto_crop=auto_crop)
             generated_files.append(dest_path)
         elif action == 'pdf_to_jpg':
             generated_files.extend(convert_pdf_to_jpg(in_path, output_dir, base_name))

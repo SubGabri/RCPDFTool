@@ -11,6 +11,7 @@ import fitz  # PyMuPDF
 
 from core.config import logger
 from core.pdf_service import open_pdf_checked
+from core.scanner_service import preprocess_for_ocr
 from core.security import safe_join, sanitize_filename
 
 KNOWN_WMI_PREFIXES = (
@@ -498,6 +499,85 @@ def extract_placa_candidates(text: str, filename: str = '', is_ocr: bool = False
     return results
 
 
+def extract_placa_from_words(words: list[tuple], is_ocr: bool = False) -> list[tuple[tuple, str]]:
+    """
+    Extração espacial de Placa usando coordenadas (x0, y0, x1, y1, texto).
+    Captura layouts de CRLV-e/ATPV-e onde 'PLACA' fica acima do valor ou a placa vem separada em 2 tokens ('ABC' + '1D23').
+    """
+    if not words:
+        return []
+
+    norm_words = []
+    for w in words:
+        x0, y0, x1, y1, txt = float(w[0]), float(w[1]), float(w[2]), float(w[3]), str(w[4]).strip()
+        txt = re.sub(r'[\u00ad\u200b\u200c\u200d\ufeff]', '', txt)
+        if txt:
+            norm_words.append((x0, y0, x1, y1, max(4.0, y1 - y0), txt))
+    if not norm_words:
+        return []
+
+    norm_words.sort(key=lambda w: (w[1], w[0]))
+    results = []
+    placa_label_re = re.compile(r'(?i)^placas?[:\.\-\#º°]*$')
+
+    def _try_candidate(raw_val: str, prio: int, has_ctx: bool):
+        clean = re.sub(r'[\s\-]', '', raw_val).upper()
+        if len(clean) != 7:
+            return
+        if is_valid_placa(clean, has_context=has_ctx):
+            is_mercosul = 1 if clean[4].isalpha() else 0
+            results.append(((prio, 1, is_mercosul), clean))
+        elif has_ctx or is_ocr:
+            fixed = normalize_ocr_placa(clean, has_context=has_ctx, allow_ocr_fix=True)
+            if fixed:
+                is_mercosul = 1 if fixed[4].isalpha() else 0
+                results.append(((prio - 5, 0, is_mercosul), fixed))
+
+    for i, w1 in enumerate(norm_words):
+        x0_1, y0_1, x1_1, y1_1, h1, txt1 = w1
+
+        # Caso A: Rótulo explícito 'PLACA' -> procura valor à direita ou 1-2 linhas abaixo alinhado na coluna
+        if placa_label_re.match(txt1):
+            nearby = []
+            for j in range(i + 1, len(norm_words)):
+                w2 = norm_words[j]
+                x0_2, y0_2, x1_2, y1_2, h2, txt2 = w2
+                dy = y0_2 - y0_1
+                if dy > 4.2 * max(h1, h2):
+                    break
+                same_line = abs(dy) <= 0.7 * max(h1, h2) and x0_2 >= x0_1 - 0.5 * h1 and (x0_2 - x1_1) <= 14.0 * h1
+                below_aligned = dy > 0.25 * min(h1, h2) and (x0_1 - 4.0 * h1 <= x0_2 <= x1_1 + 10.0 * h1)
+                if same_line or below_aligned:
+                    nearby.append(w2)
+
+            for idx_n, wn in enumerate(nearby):
+                tok = re.sub(r'[^A-Za-z0-9\|\!\-]', '', wn[5])
+                if len(re.sub(r'-', '', tok)) == 7:
+                    _try_candidate(tok, 98, has_ctx=True)
+                elif 2 <= len(tok) <= 4 and idx_n + 1 < len(nearby):
+                    wn_next = nearby[idx_n + 1]
+                    if abs(wn_next[1] - wn[1]) <= 0.8 * max(wn[4], wn_next[4]):
+                        tok2 = re.sub(r'[^A-Za-z0-9\|\!\-]', '', wn_next[5])
+                        _try_candidate(tok + tok2, 96, has_ctx=True)
+
+        # Caso B: Dois tokens adjacentes na mesma linha formando 7 chars ('ABC' + '1D23' ou 'ABC' + '1234')
+        tok1 = re.sub(r'[^A-Za-z0-9\|\!]', '', txt1)
+        if len(tok1) == 3 and i + 1 < len(norm_words):
+            for j in range(i + 1, min(i + 4, len(norm_words))):
+                w2 = norm_words[j]
+                if abs(w2[1] - y0_1) > 0.65 * max(h1, w2[4]):
+                    continue
+                gap = w2[0] - x1_1
+                if gap < -0.5 * h1 or gap > 3.5 * h1:
+                    continue
+                tok2 = re.sub(r'[^A-Za-z0-9\|\!]', '', w2[5])
+                if len(tok2) == 4:
+                    _try_candidate(tok1 + tok2, 80, has_ctx=False)
+                    break
+
+    return results
+
+
 def extract_placas_and_renavams(text: str, filename: str = '', is_ocr: bool = False) -> tuple[list[tuple[tuple, str]], set[str], set[str]]:
     placa_cands = extract_placa_candidates(text, filename=filename, is_ocr=is_ocr)
     placas = {p for _, p in placa_cands}
@@ -642,7 +722,8 @@ def analyze_pdf_identifiers(
         for page_idx, page in enumerate(doc):
             text = page.get_text('text')
             stripped_len = len(text.strip()) if text else 0
-            if stripped_len < 80 or (stripped_len < 300 and len(page.get_images()) > 0):
+            # Inclui páginas sem texto suficiente OU páginas híbridas com imagem embutida (OCR só roda se o texto nativo não achar)
+            if stripped_len < 80 or len(page.get_images()) > 0:
                 ocr_pages.append((page_idx, page))
             if stripped_len > 0:
                 all_text_parts.append(text)
@@ -656,6 +737,7 @@ def analyze_pdf_identifiers(
             words = page.get_text('words')
             if words:
                 vin_candidates.extend(extract_vin_from_words(words, is_ocr=False))
+                placa_candidates.extend(extract_placa_from_words(words, is_ocr=False))
 
             if page_idx >= 15:
                 primary_cands = vin_candidates if model == 'chassi' else placa_candidates
@@ -671,40 +753,60 @@ def analyze_pdf_identifiers(
             if ocr_worker is None:
                 ocr_worker = WindowsOCRWorker()
                 own_worker = True
+
+            def _run_ocr_on_image(img_file_path: str) -> bool:
+                ocr_text, ocr_words = ocr_worker.recognize(img_file_path)
+                if ocr_text:
+                    all_text_parts.append(ocr_text)
+                page_vins = []
+                page_placas = []
+                if ocr_text:
+                    page_vins.extend(extract_vin_from_text_block(ocr_text, is_ocr=True))
+                    page_placas.extend(extract_placa_candidates(ocr_text, filename='', is_ocr=True))
+                if ocr_words:
+                    page_vins.extend(extract_vin_from_words(ocr_words, is_ocr=True))
+                    page_placas.extend(extract_placa_from_words(ocr_words, is_ocr=True))
+                vin_candidates.extend(page_vins)
+                placa_candidates.extend(page_placas)
+                return bool(page_vins) if model == 'chassi' else bool(page_placas)
+
             try:
                 temp_dir = tempfile.gettempdir()
-                for page_idx, page in ocr_pages:
-                    for angle in (0, 90, 270):
-                        mat = fitz.Matrix(300 / 72, 300 / 72).prerotate(angle)
-                        pix = page.get_pixmap(matrix=mat, alpha=False)
-                        tmp_img = os.path.join(temp_dir, f'rcpdf_ocr_{os.getpid()}_{page_idx}_{angle}.png')
-                        pix.save(tmp_img)
-                        try:
-                            ocr_text, ocr_words = ocr_worker.recognize(tmp_img)
-                            if ocr_text:
-                                all_text_parts.append(ocr_text)
-                            page_vins = []
-                            page_placas = []
-                            if ocr_text:
-                                page_vins.extend(extract_vin_from_text_block(ocr_text, is_ocr=True))
-                                page_placas.extend(extract_placa_candidates(ocr_text, filename='', is_ocr=True))
-                            if ocr_words:
-                                page_vins.extend(extract_vin_from_words(ocr_words, is_ocr=True))
-                            vin_candidates.extend(page_vins)
-                            placa_candidates.extend(page_placas)
-                            found_target = bool(page_vins) if model == 'chassi' else bool(page_placas)
-                            if found_target:
-                                break
-                        finally:
+                # 1ª Passada: imagem crua em 300 DPI nos ângulos 0°, 90°, 270°, 180°
+                # 2ª Passada (somente se a 1ª falhar): imagem tratada via OpenCV (remove sombra, CLAHE, deskew e nitidez)
+                for enhanced_pass in (False, True):
+                    pages_to_scan = ocr_pages[:6] if enhanced_pass else ocr_pages
+                    for page_idx, page in pages_to_scan:
+                        for angle in (0, 90, 270, 180):
+                            mat = fitz.Matrix(300 / 72, 300 / 72).prerotate(angle)
+                            pix = page.get_pixmap(matrix=mat, alpha=False)
+                            raw_img = os.path.join(temp_dir, f'rcpdf_ocr_{os.getpid()}_{page_idx}_{angle}.png')
+                            proc_img = os.path.join(temp_dir, f'rcpdf_ocr_enh_{os.getpid()}_{page_idx}_{angle}.png')
+                            pix.save(raw_img)
                             try:
-                                os.remove(tmp_img)
-                            except OSError:
-                                pass
-                    primary_now = vin_candidates if model == 'chassi' else placa_candidates
-                    if primary_now:
-                        primary_now.sort(key=lambda x: x[0], reverse=True)
-                        if primary_now[0][0][0] >= 80:
-                            break
+                                target_img = raw_img
+                                if enhanced_pass:
+                                    if preprocess_for_ocr(raw_img, proc_img):
+                                        target_img = proc_img
+                                    else:
+                                        continue
+                                if _run_ocr_on_image(target_img):
+                                    break
+                            finally:
+                                for f_tmp in (raw_img, proc_img):
+                                    try:
+                                        if os.path.exists(f_tmp):
+                                            os.remove(f_tmp)
+                                    except OSError:
+                                        pass
+                        primary_now = vin_candidates if model == 'chassi' else placa_candidates
+                        if primary_now:
+                            primary_now.sort(key=lambda x: x[0], reverse=True)
+                            if primary_now[0][0][0] >= 80:
+                                break
+                    primary_after_pass = vin_candidates if model == 'chassi' else placa_candidates
+                    if primary_after_pass:
+                        break
             finally:
                 if own_worker and ocr_worker is not None:
                     ocr_worker.close()

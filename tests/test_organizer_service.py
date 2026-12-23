@@ -8,8 +8,12 @@ from urllib.parse import unquote
 
 import fitz
 
+from PIL import Image
+
 from core.organizer_service import (
+    analyze_pdf_identifiers,
     extract_placa_candidates,
+    extract_placa_from_words,
     extract_vin_from_text_block,
     is_valid_placa,
     is_valid_vin,
@@ -170,3 +174,46 @@ def test_upload_organize_keeps_temp_files_when_first_attempt_finds_nothing(clien
     assert r_chassi.status_code == 200
     assert r_chassi.data.startswith(b'%PDF')
     assert r_chassi.headers.get('X-Download-Filename') == '9BD376AJDTYC96387.pdf'
+
+
+def test_extract_placa_from_words_vertical_label_and_split_tokens():
+    """Rótulo 'PLACA' acima + placa separada em dois tokens ('ABC' + '1D23') abaixo."""
+    words = [
+        (50, 40, 110, 56, 'PLACA'),
+        (52, 62, 85, 78, 'ABC'),
+        (90, 62, 130, 78, '1D23'),
+    ]
+    cands = extract_placa_from_words(words, is_ocr=True)
+    assert any(p == 'ABC1D23' for _, p in cands)
+
+
+def test_hybrid_pdf_triggers_ocr_second_pass_and_180_rotation(tmp_path):
+    """PDF híbrido (>350 chars texto + imagem) aciona OCR, 2ª passada OpenCV e ângulo 180°."""
+    img_path = tmp_path / 'anexo_img.png'
+    Image.new('RGB', (200, 120), color=(240, 240, 240)).save(str(img_path))
+
+    pdf_path = tmp_path / 'hibrido_180.pdf'
+    long_header = 'TERMO DE PROTOCOLO ELETRONICO DO PORTAL DE SERVICOS AUTOMOTIVOS. ' * 8
+    with fitz.open() as d:
+        pg = d.new_page()
+        pg.insert_textbox(fitz.Rect(40, 40, 550, 220), long_header)
+        pg.insert_image(fitz.Rect(40, 250, 400, 450), filename=str(img_path))
+        d.save(str(pdf_path))
+
+    seen_calls = []
+
+    class DummyOCRWorker:
+        def recognize(self, image_path):
+            seen_calls.append(os.path.basename(image_path))
+            # Simula documento difícil de cabeça para baixo: só reconhece na 2ª passada tratada em 180°
+            if '_enh_' in os.path.basename(image_path) and image_path.endswith('_180.png'):
+                return 'PLACA\nMER4C21', [(20, 20, 80, 36, 'PLACA'), (20, 44, 110, 60, 'MER4C21')]
+            return '', []
+
+        def close(self):
+            pass
+
+    info = analyze_pdf_identifiers(str(pdf_path), model='placa', orig_name='hibrido_180.pdf', ocr_worker=DummyOCRWorker())
+    assert info['used_ocr'] is True
+    assert info['placa'] == 'MER4C21'
+    assert any('_enh_' in name and name.endswith('_180.png') for name in seen_calls)

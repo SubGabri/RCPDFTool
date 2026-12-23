@@ -279,12 +279,16 @@ def upload_action():
                     (p, original_filenames[i] if i < len(original_filenames) else f'arquivo_{i + 1}')
                     for i, p in enumerate(temp_paths)
                 ]
+                scan_mode = request.form.get('scan_mode', 'original').strip().lower()
+                auto_crop = request.form.get('auto_crop', 'false').strip().lower() == 'true'
                 generated = convert_files(
                     action=action,
                     file_items=file_items,
                     output_dir=work_dir,
                     user_output_name=request.form.get('output_name', '').strip(),
                     merge_output=(request.form.get('merge_output', 'true') == 'true'),
+                    scan_mode=scan_mode,
+                    auto_crop=auto_crop,
                 )
                 if not generated:
                     return jsonify({'error': 'Nenhum arquivo convertido.'}), 400
@@ -293,7 +297,10 @@ def upload_action():
                 first_base = sanitize_filename(os.path.splitext(original_filenames[0])[0], fallback='arquivos') if original_filenames else 'arquivos'
                 zip_dl_name = f'{first_base}_imagens.zip' if (action == 'pdf_to_jpg' and len(temp_paths) == 1) else 'arquivos_convertidos.zip'
                 pairs = [(p, os.path.basename(p)) for p in generated]
-                action_label = CONVERT_ACTION_LABELS.get(action, f'Converter ({action})')
+                if action == 'jpg_to_pdf' and (scan_mode != 'original' or auto_crop):
+                    action_label = 'Scanner ➔ PDF'
+                else:
+                    action_label = CONVERT_ACTION_LABELS.get(action, f'Converter ({action})')
                 return _deliver_upload_outputs(pairs, zip_dl_name, action_label=action_label)
             finally:
                 shutil.rmtree(work_dir, ignore_errors=True)
